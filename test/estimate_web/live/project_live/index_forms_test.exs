@@ -172,6 +172,73 @@ defmodule EstimateWeb.ProjectLive.IndexFormsTest do
       assert Repo.all(Project) == []
     end
 
+    test "the New Project link of a customer page preselects that customer", ctx do
+      other = customer_fixture(ctx.org, %{"key" => "OTH", "name" => "Other"})
+
+      customer =
+        customer_fixture(ctx.org, %{
+          "key" => "PRE",
+          "name" => "Prefilled",
+          "default_currency_id" => ctx.eur.id
+        })
+
+      lv = mount_as(ctx.conn, ctx.owner, ~p"/org/#{ctx.org.id}/customers/#{customer.id}")
+
+      assert {:ok, lv, _html} =
+               lv
+               |> element(
+                 ~s(a[href="/org/#{ctx.org.id}/projects/new?customer_id=#{customer.id}"])
+               )
+               |> render_click()
+               |> follow_redirect(ctx.conn |> log_in_user(ctx.owner))
+
+      assert has_element?(
+               lv,
+               ~s(#project-form select[name="project[customer_id]"] option[selected][value="#{customer.id}"])
+             )
+
+      refute has_element?(
+               lv,
+               ~s(#project-form select[name="project[customer_id]"] option[selected][value="#{other.id}"])
+             )
+
+      # same state as picking the customer by hand: key prefix and inherited currency
+      assert has_element?(lv, "#project-form", "PRE")
+
+      assert has_element?(
+               lv,
+               ~s(#project-form select[name="project[currency_id]"] option[selected][value="#{ctx.eur.id}"])
+             )
+
+      # no error is shown on a form nobody touched yet
+      refute has_element?(lv, "#project_customer_id-errors")
+
+      lv |> form("#project-form", %{"project" => %{"name" => "Pre-picked"}}) |> render_submit()
+
+      project = Repo.get_by!(Project, name: "Pre-picked")
+      assert project.customer_id == customer.id
+    end
+
+    test "a customer id that is not a visible customer of this organization selects nothing",
+         ctx do
+      %{organization: other_org} = user_with_organization_fixture()
+      foreign = customer_fixture(other_org, %{"key" => "FOR", "name" => "Foreign"})
+      customer_fixture(ctx.org, %{"key" => "MIN", "name" => "Mine"})
+
+      for id <- [foreign.id, "not-a-uuid", Ecto.UUID.generate(), ""] do
+        lv = mount_as(ctx.conn, ctx.owner, projects_path(ctx.org) <> "/new?customer_id=#{id}")
+
+        assert has_element?(lv, "#project-form")
+
+        refute has_element?(
+                 lv,
+                 "#project-form select[name='project[customer_id]'] option[selected]"
+               )
+
+        refute has_element?(lv, "#project-form", "FOR-")
+      end
+    end
+
     test "a one-letter key is refused", ctx do
       customer = customer_fixture(ctx.org)
       lv = mount_as(ctx.conn, ctx.owner, projects_path(ctx.org) <> "/new")

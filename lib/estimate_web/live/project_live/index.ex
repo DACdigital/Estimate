@@ -318,15 +318,30 @@ defmodule EstimateWeb.ProjectLive.Index do
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
-  defp apply_action(socket, :new, _params) do
-    changeset = Portfolio.change_project(%Project{})
+  defp apply_action(socket, :new, params) do
+    customer = preselected_customer(socket.assigns.customers, params)
+    changeset = Portfolio.change_project(%Project{}, customer_defaults(customer))
 
     socket
     |> assign(:page_title, "New Project")
     |> assign(:project, %Project{})
-    |> assign(:customer_key, nil)
+    |> assign(:customer_key, customer && customer.key)
     |> assign(:form, to_form(changeset))
   end
+
+  # The "New Project" link of a customer page carries `?customer_id=`. Only a customer
+  # of this organization's list is taken; anything else (unknown, foreign, malformed
+  # id) is ignored. Compared as strings, so a malformed id cannot raise.
+  defp preselected_customer(customers, %{"customer_id" => id}) when is_binary(id),
+    do: Enum.find(customers, &(to_string(&1.id) == id))
+
+  defp preselected_customer(_customers, _params), do: nil
+
+  # What picking a customer fills in: itself and its default currency.
+  defp customer_defaults(nil), do: %{}
+
+  defp customer_defaults(customer),
+    do: %{"customer_id" => customer.id, "currency_id" => customer.default_currency_id}
 
   defp apply_action(socket, :edit, %{"id" => id}) do
     collaborator = Portfolio.get_collaborator(id, socket.assigns.current_user.id)
@@ -376,18 +391,14 @@ defmodule EstimateWeb.ProjectLive.Index do
   def handle_event("customer_changed", %{"project" => %{"customer_id" => customer_id}}, socket) do
     customer = Enum.find(socket.assigns.customers, &(to_string(&1.id) == customer_id))
 
-    {customer_key, currency_id} =
-      if customer do
-        {customer.key, customer.default_currency_id}
-      else
-        {nil, nil}
-      end
+    customer_key = customer && customer.key
 
-    # Update form with inherited currency
-    params = %{
-      "customer_id" => customer_id,
-      "currency_id" => currency_id
-    }
+    # Update form with inherited currency (none when no customer is picked)
+    params =
+      Map.merge(
+        %{"customer_id" => customer_id, "currency_id" => nil},
+        customer_defaults(customer)
+      )
 
     changeset =
       (socket.assigns.project || %Project{})
