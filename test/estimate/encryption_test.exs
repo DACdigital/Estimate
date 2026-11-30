@@ -214,6 +214,26 @@ defmodule Estimate.EncryptionTest do
     end)
   end
 
+  test "non-ASCII plaintext round-trips byte for byte" do
+    set_key(nil)
+    Encryption.load_keys()
+    text = "zażółć gęślą jaźń 🔐"
+    {:ok, n, ct, 1} = Encryption.encrypt(text)
+    assert {:ok, ^text} = Encryption.decrypt(n, ct, 1)
+  end
+
+  test "a nonce of the wrong (non-empty) length is a plain :decrypt_failed" do
+    set_key(nil)
+    Encryption.load_keys()
+    {:ok, n, ct, 1} = Encryption.encrypt("x")
+    <<short::binary-size(5), _::binary>> = n
+
+    capture_log(fn ->
+      assert {:error, :decrypt_failed} = Encryption.decrypt(short, ct, 1)
+      assert {:error, :decrypt_failed} = Encryption.decrypt(n <> <<0>>, ct, 1)
+    end)
+  end
+
   test "key version columns exist with default 1" do
     for {t, c} <- [
           {"users", "totp_key_version"},

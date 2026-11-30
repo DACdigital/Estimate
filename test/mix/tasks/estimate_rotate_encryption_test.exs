@@ -112,6 +112,8 @@ defmodule Mix.Tasks.Estimate.RotateEncryptionTest do
 
     assert log =~ "could not re-encrypt users #{bad.id}"
     assert log =~ "could not re-encrypt organizations #{org.id}"
+    refute log =~ "pw-secret"
+    refute log =~ @v2
 
     assert_received {:mix_shell, :info,
                      ["Rotated 1 user secret(s) and 0 organization(s) to key v2."]}

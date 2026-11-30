@@ -19,7 +19,8 @@ defmodule Estimate.TestSupport.SMTPAdapterStub do
 
   `stub/1` registers the calling process as the receiver of
   `{:smtp_delivery, email, config}` and the canned result, and restores the
-  previous env on test exit. Unstubbed calls return `{:ok, "stub"}` and notify nobody.
+  previous env on test exit. A delivery with no stub registered raises: a test
+  that reaches `Mailer.deliver_with_org_smtp/2` must say what the relay answers.
   """
 
   @key :smtp_adapter_stub
@@ -46,7 +47,7 @@ defmodule Estimate.TestSupport.SMTPAdapterStub do
         result
 
       nil ->
-        {:ok, "stub"}
+        raise "SMTPAdapterStub: no stub registered — call SMTPAdapterStub.stub/1 in the test (async: false)"
     end
   end
 end

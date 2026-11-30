@@ -28,14 +28,16 @@ defmodule Estimate.FailingWritesTest do
     )
   end
 
-  defp skip_updates_on(table) do
+  # Swallows only the UPDATEs of rows matching `when_sql` (OLD row), so other
+  # updates in the same transaction really succeed.
+  defp skip_updates_on(table, when_sql) do
     Repo.query!(
       "CREATE FUNCTION skip_upd_fn() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql",
       []
     )
 
     Repo.query!(
-      "CREATE TRIGGER skip_upd_trg BEFORE UPDATE ON #{table} FOR EACH ROW EXECUTE FUNCTION skip_upd_fn()",
+      "CREATE TRIGGER skip_upd_trg BEFORE UPDATE ON #{table} FOR EACH ROW WHEN (#{when_sql}) EXECUTE FUNCTION skip_upd_fn()",
       []
     )
   end
@@ -139,7 +141,9 @@ defmodule Estimate.FailingWritesTest do
       %{user: owner, organization: org} = user_with_organization_fixture()
       target = user_fixture()
       membership_fixture(target, org, "admin")
-      skip_updates_on("memberships")
+      # Only the previous owner's update is lost; the target's promotion to
+      # owner (first write) really succeeds inside the transaction.
+      skip_updates_on("memberships", "OLD.role = 'owner'")
 
       assert {:error, :not_a_member} =
                Organizations.transfer_ownership(org.id, owner.id, target.id)

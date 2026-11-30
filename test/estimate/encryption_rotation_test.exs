@@ -71,6 +71,9 @@ defmodule Estimate.EncryptionRotationTest do
       end)
 
     assert log =~ "rotate: could not re-encrypt users #{bad_user.id}"
+    refute log =~ good_secret
+    refute log =~ Base.encode32(good_secret)
+    refute log =~ @v2
 
     assert Estimate.Accounts.get_user!(good_user.id).totp_key_version == 2
     assert Estimate.Accounts.get_user!(bad_user.id).totp_key_version == 1
@@ -151,9 +154,11 @@ defmodule Estimate.EncryptionRotationTest do
     end
   end
 
-  describe "rows the update skips (lost the race to the lazy read-path)" do
-    # A BEFORE UPDATE trigger returning NULL makes the guarded UPDATE match
-    # zero rows, exactly what losing the race looks like to run/0. DDL is
+  describe "an UPDATE that matches zero rows" do
+    # A BEFORE UPDATE trigger returning NULL makes the guarded UPDATE affect
+    # zero rows (what losing the race to the lazy read-path looks like to
+    # run/0). These tests pin only the counting: zero rows updated is neither
+    # "rotated" nor "failed". They say nothing about rollback. DDL is
     # transactional, so the sandbox rolls the trigger back.
     defp skip_all_updates(table) do
       Repo.query!(
@@ -167,7 +172,7 @@ defmodule Estimate.EncryptionRotationTest do
       )
     end
 
-    test "run/0 counts a user row it could not update as neither rotated nor failed" do
+    test "run/0 counts a user row whose UPDATE affects zero rows as neither rotated nor failed" do
       %{user: user} = user_with_totp_fixture()
       Application.put_env(:estimate, Estimate.Encryption, key: @v2)
       Encryption.load_keys()
@@ -177,7 +182,7 @@ defmodule Estimate.EncryptionRotationTest do
       assert Repo.get!(User, user.id).totp_key_version == 1
     end
 
-    test "run/0 counts an organization row it could not update as neither rotated nor failed" do
+    test "run/0 counts an organization row whose UPDATE affects zero rows as neither rotated nor failed" do
       %{organization: org} = user_with_organization_fixture()
 
       {:ok, org} =
@@ -253,6 +258,8 @@ defmodule Estimate.EncryptionRotationTest do
         end)
 
       assert log =~ "rotate: could not re-encrypt organizations #{bad.id}"
+      refute log =~ "pw-secret"
+      refute log =~ @v2
       assert Repo.reload!(bad).smtp_key_version == 1
       assert Repo.reload!(good).smtp_key_version == 2
       assert Organizations.get_decrypted_smtp_password(Repo.reload!(good)) == "pw-secret"
@@ -270,9 +277,15 @@ defmodule Estimate.EncryptionRotationTest do
       Application.put_env(:estimate, Estimate.Encryption, key: @v2)
       Encryption.load_keys()
 
-      capture_log(fn ->
-        assert Rotation.rotate_org(Repo.reload!(org), 2) == :failed
-      end)
+      log =
+        capture_log(fn ->
+          assert Rotation.rotate_org(Repo.reload!(org), 2) == :failed
+        end)
+
+      assert log =~ "rotate: could not re-encrypt organizations #{org.id}"
+      refute log =~ "pw-secret"
+      refute log =~ "sk-or-keep"
+      refute log =~ @v2
 
       fresh = Repo.reload!(org)
       assert fresh.openrouter_key_version == 2
