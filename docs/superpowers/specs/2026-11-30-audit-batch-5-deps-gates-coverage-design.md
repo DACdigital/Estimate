@@ -67,6 +67,16 @@ Success = a `main` where an advisory, a lint/security finding, a coverage drop o
 - **B3 prod-shape database check:** a script (`priv/ci/prod_shape_check.exs` or a Mix task) that, against the CI Postgres, creates a NOSUPERUSER NOCREATEROLE owner and a scratch database, runs **all** migrations as that owner, then proves RLS is enforced under `estimate_app` (a cross-org `SELECT` on `projects` returns 0 rows; an in-org one returns the row). CI runs it as its own step. This automates the manual recipe used on 2026-11-30.
 - **B4 publish after CI:** `docker.yml` pushes `latest` (and tags) only when the CI workflow succeeded for that commit (`workflow_run` on CI, or a reusable-workflow `needs`). Branch images keep building on push.
 
+### 5B as built (merged local main, 2026-11-30)
+
+- `mix lint` = `credo --strict`, `sobelow --config`, `deps.audit`, `hex.audit`; runs in CI and blocks. `precommit` also runs `credo --strict`.
+- credo: 236 findings → 0. No check disabled. Two thresholds instead of a refactor: `Refactor.Nesting max_nesting: 4`, `Refactor.CyclomaticComplexity max_complexity: 12` (each with a reason in `.credo.exs`).
+- sobelow: three false positives skipped per function with reasons (custom CSP plug; `SET ROLE` with a `quote_ident`'ed role; server-generated QR SVG).
+- Coverage ratchet: `threshold: 79` (measured 80.48%); ignore list = `Inspect.*`, `Estimate.Schema`, `EstimateWeb`, `EstimateWeb.Gettext`, and `test/support` modules. Raised in 5D, never lowered.
+- Prod-shape check `priv/ci/prod_shape_check.sh` (CI step, `MIX_ENV=prod`): all migrations as a NOSUPERUSER/NOCREATEROLE owner; RLS isolation on `projects` under `estimate_app`; whole-schema guard — every table with `organization_id` has RLS except three reasoned exceptions (`memberships`, `invites`, `join_requests`).
+- `docker.yml` calls `ci.yml` (`workflow_call`) and publishes images / the Helm chart only after that run's test job passed. `ci.yml` no longer triggers on push to `main` by itself; on `main` the tests appear as `test / test` under the Docker workflow. **Verified statically only — first push is the real test** (watch: Postgres service starts in the called job, coverage ≥ 79 on the runner, cold prod compile time).
+- README states that the GitLab pipeline (production) does not run these gates.
+
 ## 5C — correctness leftovers (each its own task, test first)
 
 1. Index on `oauth_codes.client_id` and `oauth_tokens.client_id` (migration via `mix ecto.gen.migration`; must run as plain owner — B3 covers it).
@@ -81,6 +91,10 @@ Success = a `main` where an advisory, a lint/security finding, a coverage drop o
 10. Flaky 2FA test (`account_security_test.exs:54`): confirm the cause, make it deterministic.
 11. *(found in 5A)* `Estimate.AI.OpenRouter.get_cached_models/0` guards on `expires_at > 0`, but `System.monotonic_time/1` is normally negative, so the model cache never hits and every model search refetches the list. Fix the guard; a real "fetch, then served from cache" test replaces the test whose name currently overstates it.
 12. *(found in 5A)* `settings_live/email.ex` shows `inspect(reason)` of an SMTP failure in the flash — replace with a fixed message, log the reason.
+
+13. *(found in 5B)* `Organizations.get_join_request!/1` (no organization scope) is used only by tests — remove it from `lib/`, tests use the scoped `get_join_request!/2`.
+
+Backlog noted during 5B (not in this batch): RLS policy for `join_requests` (org admins + the requesting user) instead of the allowlist entry; de-duplicate PR + push CI runs; lower credo nesting/complexity ceilings with a refactor.
 
 Backlog noted during 5A (not in this batch): `anubis_mcp` 1.14 upgrade; SMTP TLS certificate verification in `Mailer.deliver_with_org_smtp/2`; `EstimatorLive.Helpers` still duplicates `format_rate` / `parse_decimal` from `Format`.
 
