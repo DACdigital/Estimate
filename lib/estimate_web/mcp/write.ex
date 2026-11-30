@@ -57,6 +57,26 @@ defmodule EstimateWeb.MCP.Write do
 
   defp render({:error, :unauthorized}), do: Response.error(Response.tool(), "not authorized")
   defp render({:error, :not_found}), do: Response.error(Response.tool(), "not found")
+
+  defp render({:error, :last_owner}),
+    do: Response.error(Response.tool(), "cannot remove or demote the last project owner")
+
+  defp render({:error, reason}) when reason in [:member_not_found, :not_a_member],
+    do: Response.error(Response.tool(), "no organization member with that email")
+
+  defp render({:error, :not_a_project_member}),
+    do: Response.error(Response.tool(), "not a project member")
+
+  defp render({:error, :already_a_project_member}),
+    do:
+      Response.error(
+        Response.tool(),
+        "already a project member; use update_project_member to change the role"
+      )
+
+  defp render({:error, :self_change}),
+    do: Response.error(Response.tool(), "you cannot change your own project access")
+
   defp render({:error, msg}) when is_binary(msg), do: Response.error(Response.tool(), msg)
 
   # Defensive catch-all: an unexpected error shape must render a clean tool

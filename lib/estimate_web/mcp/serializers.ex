@@ -37,6 +37,11 @@ defmodule EstimateWeb.MCP.Serializers do
     }
   end
 
+  @doc "An org membership or a project collaborator (both carry `:user` and `:role`)."
+  def member(%{user: user, role: role}) do
+    %{user_id: user.id, name: user.name, email: user.email, role: role}
+  end
+
   def project_role(r) do
     %{
       id: r.id,
@@ -182,6 +187,7 @@ defmodule EstimateWeb.MCP.Serializers do
 
   def customer_url(org_id, id), do: url_for(org_id, "/customers/#{id}")
   def project_url(org_id, id), do: url_for(org_id, "/projects/#{id}")
+  def project_members_url(org_id, id), do: url_for(org_id, "/projects/#{id}/collaborators")
 
   def estimation_url(org_id, project_id, id),
     do: url_for(org_id, "/projects/#{project_id}/estimations/#{id}/estimator")

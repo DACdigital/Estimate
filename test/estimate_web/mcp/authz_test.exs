@@ -92,4 +92,54 @@ defmodule EstimateWeb.MCP.AuthzTest do
     _ = membership_fixture(user, org, "member")
     %{user: user}
   end
+
+  describe "project member gates" do
+    setup %{owner: owner, org: org} do
+      project = project_fixture(nil, owner)
+
+      member = fn role ->
+        user = user_fixture()
+        _ = membership_fixture(user, org, "member")
+        if role, do: {:ok, _} = Estimate.Portfolio.add_collaborator(project.id, user.id, role)
+        user
+      end
+
+      %{project: project, member: member}
+    end
+
+    test "require_can_manage_project: org admin and project owner pass; editor, viewer, outsider fail",
+         %{owner: owner, org: org, project: project, member: member} do
+      assert Authz.require_can_manage_project(project.id, claims(owner, org, "admin")) == :ok
+
+      assert Authz.require_can_manage_project(project.id, claims(member.("owner"), org, "member")) ==
+               :ok
+
+      for role <- ["editor", "viewer", nil] do
+        assert Authz.require_can_manage_project(project.id, claims(member.(role), org, "member")) ==
+                 {:error, :unauthorized}
+      end
+    end
+
+    test "require_can_view_project: admin and any collaborator pass; a non-collaborator gets :not_found",
+         %{owner: owner, org: org, project: project, member: member} do
+      assert Authz.require_can_view_project(project.id, claims(owner, org, "admin")) == :ok
+
+      assert Authz.require_can_view_project(project.id, claims(member.("viewer"), org, "member")) ==
+               :ok
+
+      assert Authz.require_can_view_project(project.id, claims(member.(nil), org, "member")) ==
+               {:error, :not_found}
+    end
+
+    test "manage_gate: a foreign-org project is :not_found even for an org owner", %{
+      owner: owner,
+      org: org
+    } do
+      %{user: other_owner} = user_with_organization_fixture()
+      foreign = project_fixture(nil, other_owner)
+
+      assert Authz.manage_gate(foreign.id).(claims(owner, org, "owner")) == {:error, :not_found}
+      assert Authz.manage_gate("not-a-uuid").(claims(owner, org, "owner")) == {:error, :not_found}
+    end
+  end
 end

@@ -31,6 +31,8 @@ defmodule EstimateWeb.MCPServer do
   component(EstimateWeb.MCP.Tools.ListRoleTemplates)
   component(EstimateWeb.MCP.Tools.ListCurrencies)
   component(EstimateWeb.MCP.Tools.Search)
+  component(EstimateWeb.MCP.Tools.ListOrganizationMembers)
+  component(EstimateWeb.MCP.Tools.ListProjectMembers)
 
   # --- Write tools ---
   component(EstimateWeb.MCP.Tools.CreateCustomer)

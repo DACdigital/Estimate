@@ -1,6 +1,6 @@
 defmodule EstimateWeb.MCP.Authz do
   @moduledoc """
-  Write-side authorization for MCP tools. RLS scopes rows to the org only,
+  Authorization for MCP tools. RLS scopes rows to the org only,
   so these gates add the app's role + project-collaborator rules, mirroring
   the web app. All functions run inside `Scope.with_scope/2` (RLS context set).
   """
@@ -29,6 +29,38 @@ defmodule EstimateWeb.MCP.Authz do
       role in Membership.admin_roles() -> :ok
       collaborator_role(project_id, user_id) in ProjectCollaborator.edit_roles() -> :ok
       true -> {:error, :unauthorized}
+    end
+  end
+
+  @doc """
+  Org admins and project owners may manage a project's collaborators — the
+  web's `:can_manage_collaborators`. `project_collaborators` has no RLS, so the
+  caller must have verified `project_id` against its org first (`ensure_project/2`).
+  """
+  def require_can_manage_project(project_id, %{role: role, user_id: user_id}) do
+    cond do
+      role in Membership.admin_roles() -> :ok
+      collaborator_role(project_id, user_id) == "owner" -> :ok
+      true -> {:error, :unauthorized}
+    end
+  end
+
+  @doc """
+  Read visibility of a project's collaborators: org admins and any collaborator.
+  Everyone else gets `:not_found`, the same answer as for a missing project.
+  """
+  def require_can_view_project(project_id, %{role: role, user_id: user_id}) do
+    if role in Membership.admin_roles() or collaborator_role(project_id, user_id) != nil,
+      do: :ok,
+      else: {:error, :not_found}
+  end
+
+  @doc "Gate for the project-member write tools: the project is in the caller's org and the caller may manage it."
+  def manage_gate(project_id) do
+    fn claims ->
+      with {:ok, pid} <- ensure_project(project_id, claims.org_id) do
+        require_can_manage_project(pid, claims)
+      end
     end
   end
 
