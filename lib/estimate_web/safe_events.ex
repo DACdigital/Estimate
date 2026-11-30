@@ -23,6 +23,7 @@ defmodule EstimateWeb.SafeEvents do
 
   @max_keys 20
   @max_key_length 64
+  @max_event_length 64
 
   defmacro __before_compile__(env) do
     if Module.defines?(env.module, {:handle_event, 3}) do
@@ -73,7 +74,7 @@ defmodule EstimateWeb.SafeEvents do
   def recover(error, stacktrace, module, event, params, socket) do
     if unmatched?(error, stacktrace, params) do
       [{mod, fun, args, _loc} | _] = stacktrace
-      head = Exception.format_mfa(mod, fun, length(args))
+      head = Exception.format_mfa(mod, readable_fun(fun), length(args))
       warn(module, event, params, "no clause of #{head} matched")
       {:noreply, socket}
     else
@@ -90,9 +91,23 @@ defmodule EstimateWeb.SafeEvents do
 
   defp warn(module, event, params, reason) do
     Logger.warning(
-      "#{inspect(module)} ignored unhandled event #{inspect(event)}: #{reason} (#{format_keys(params)})"
+      "#{inspect(module)} ignored unhandled event #{format_event(event)}: #{reason} (#{format_keys(params)})"
     )
   end
+
+  # `defoverridable` renames the wrapped clause, so the failing frame of the
+  # view's own handle_event/3 reads `:"handle_event (overridable 1)"`.
+  defp readable_fun(fun) do
+    if String.starts_with?(Atom.to_string(fun), "handle_event (overridable"),
+      do: :handle_event,
+      else: fun
+  end
+
+  # Total: an event is a binary in practice, but never let the logger crash.
+  defp format_event(event) when is_binary(event),
+    do: event |> String.slice(0, @max_event_length) |> inspect()
+
+  defp format_event(event), do: event |> inspect() |> String.slice(0, @max_event_length)
 
   # Module.split/1 raises on Erlang module atoms, so match on the name instead.
   defp web_module?(mod), do: String.starts_with?(Atom.to_string(mod), "Elixir.EstimateWeb.")

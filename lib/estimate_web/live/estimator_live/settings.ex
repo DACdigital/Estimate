@@ -26,7 +26,6 @@ defmodule EstimateWeb.EstimatorLive.Settings do
         name: name,
         abbreviation: String.upcase(abbr),
         estimation_id: estimation.id,
-        position: length(estimation.roles),
         hourly_rate: Decimal.new(0),
         pm_overhead: Decimal.new(0),
         qa_overhead: Decimal.new(0),

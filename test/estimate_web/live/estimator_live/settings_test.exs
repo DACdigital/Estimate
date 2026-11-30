@@ -152,6 +152,32 @@ defmodule EstimateWeb.EstimatorLive.SettingsTest do
     assert Decimal.equal?(new_role.hourly_rate, Decimal.new(0))
   end
 
+  test "add_estimation_role appends after the highest position when positions have gaps", ctx do
+    import Ecto.Query
+
+    Estimate.Repo.update_all(
+      from(r in Estimate.EstimationEngine.EstimationRole, where: r.id == ^ctx.role.id),
+      set: [position: 5]
+    )
+
+    Estimate.Repo.update_all(
+      from(r in Estimate.EstimationEngine.EstimationRole,
+        where: r.estimation_id == ^ctx.est.id and r.id != ^ctx.role.id
+      ),
+      set: [position: 0]
+    )
+
+    render_click(ctx.lv, "open_settings", %{})
+
+    render_submit(ctx.lv, "add_estimation_role", %{
+      "new_role_name" => "Gap",
+      "new_role_abbr" => "gp"
+    })
+
+    new_role = Enum.find(refetch(ctx.est, ctx.org).roles, &(&1.name == "Gap"))
+    assert new_role.position == 6
+  end
+
   test "add_estimation_role with an empty name or abbreviation is a no-op", ctx do
     before = length(ctx.est.roles)
     render_submit(ctx.lv, "add_estimation_role", %{"new_role_name" => "", "new_role_abbr" => "X"})

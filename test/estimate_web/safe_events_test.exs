@@ -77,6 +77,20 @@ defmodule EstimateWeb.SafeEventsTest do
     refute log =~ "longval"
   end
 
+  test "the logged event name is capped at 64 characters" do
+    event = String.duplicate("a", 64) <> String.duplicate("Z", 436)
+
+    log = capture_log(fn -> SafeEvents.ignore(__MODULE__, event, %{}, socket()) end)
+
+    assert log =~ String.duplicate("a", 64)
+    refute log =~ "Z"
+  end
+
+  test "a non-binary event name does not crash the logger" do
+    log = capture_log(fn -> SafeEvents.ignore(__MODULE__, {:odd, 1}, %{}, socket()) end)
+    assert log =~ "ignored unhandled event"
+  end
+
   test "unmatched?/3 is false for a mismatch on a term that is not the params" do
     params = %{"id" => 1}
     {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :outer, [socket(), params]) end)

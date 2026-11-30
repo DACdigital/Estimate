@@ -7,7 +7,7 @@ defmodule EstimateWeb.SafeEventsIntegrationTest do
 
   alias Estimate.Organizations.Currencies
   alias Estimate.Repo
-  alias EstimateWeb.TestSupport.{SafeEventsBareLive, SafeEventsDeepLive}
+  alias EstimateWeb.TestSupport.{SafeEventsBareLive, SafeEventsDeepLive, SafeEventsOwnHeadLive}
 
   describe "estimator" do
     setup :setup_estimator
@@ -69,6 +69,16 @@ defmodule EstimateWeb.SafeEventsIntegrationTest do
         end
 
       assert result == :crashed
+    end
+
+    test "a mismatch in the view's own handle_event/3 logs a readable head" do
+      {:ok, view, _} = live_isolated(Phoenix.ConnTest.build_conn(), SafeEventsOwnHeadLive)
+
+      log = capture_log(fn -> render_hook(view, "unknown", %{"x" => 1}) end)
+
+      assert log =~ "SafeEventsOwnHeadLive.handle_event/3 matched"
+      refute log =~ "overridable"
+      assert has_element?(view, "#own-head")
     end
 
     test "a module without handle_event/3 ignores events" do
