@@ -187,13 +187,8 @@ defmodule Estimate.Search do
   """
   def index_estimation(%{id: id, project: project} = estimation) when not is_nil(project) do
     Repo.ensure_org_context(fn ->
-      # Ensure customer is loaded
-      project =
-        if is_nil(project.customer) do
-          Repo.preload(project, :customer)
-        else
-          project
-        end
+      # A no-op when the customer is already loaded
+      project = Repo.preload(project, :customer)
 
       # Load tasks via epics
       estimation = Repo.preload(estimation, [epics: :tasks], force: true)

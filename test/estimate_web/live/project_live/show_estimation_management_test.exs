@@ -403,9 +403,10 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
         ctx
 
       {:ok, lv, _} = live_as(conn, viewer, estimations_path(org, project))
-      %{new: new?, delete: delete?} = controls(lv, ctx)
+      %{new: new?, delete: delete?, set_current: set_current?} = controls(lv, ctx)
       refute new?
       refute delete?
+      refute set_current?
 
       html = render_click(lv, "set_current_estimation", %{"id" => other.id})
       assert html =~ "Not authorized"

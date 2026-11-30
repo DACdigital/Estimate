@@ -123,6 +123,23 @@ defmodule EstimateWeb.FormatTest do
     test "number input" do
       assert Decimal.equal?(Format.parse_decimal(7), dec(7))
     end
+
+    test "a float does not raise: it is converted exactly" do
+      assert Format.parse_decimal(1.5) == Decimal.new("1.5")
+      assert Format.parse_decimal(0.0) == Decimal.new("0.0")
+      assert Format.parse_decimal(-2.25) == Decimal.new("-2.25")
+    end
+
+    test "an integer stays an integer" do
+      assert Format.parse_decimal(2) == Decimal.new(2)
+    end
+
+    test "the estimator helpers delegate to the same function" do
+      for input <- ["12.5", " 3 ", "abc", nil, 7, 1.5] do
+        assert EstimateWeb.EstimatorLive.Helpers.parse_decimal(input) ==
+                 Format.parse_decimal(input)
+      end
+    end
   end
 
   describe "parse_decimal/2" do

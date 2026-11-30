@@ -78,7 +78,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationsTab do
               </.link>
               <div class="flex items-center justify-end gap-2 px-4 pr-6 shrink-0 self-stretch">
                 <button
-                  :if={!estimation.is_current}
+                  :if={!estimation.is_current && @can_edit_project}
                   phx-click="set_current_estimation"
                   phx-value-id={estimation.id}
                   class="text-xs text-base-content/40 hover:text-base-content/70 px-2 py-1 rounded hover:bg-base-300"

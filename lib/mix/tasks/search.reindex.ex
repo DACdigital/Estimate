@@ -30,7 +30,7 @@ defmodule Mix.Tasks.Search.Reindex do
     alias Estimate.Accounts.Organization
     alias Estimate.Repo
 
-    orgs = Repo.all(Organization)
+    orgs = system(fn -> Repo.all(Organization) end)
     total = length(orgs)
 
     Mix.shell().info("Reindexing #{total} organization(s)...")
@@ -38,15 +38,22 @@ defmodule Mix.Tasks.Search.Reindex do
     Enum.with_index(orgs, 1)
     |> Enum.each(fn {org, idx} ->
       Mix.shell().info("[#{idx}/#{total}] Reindexing #{org.name}...")
-      Estimate.Search.reindex_all(org.id)
+      reindex(org.id)
     end)
 
     Mix.shell().info("Done!")
   end
 
+  defp reindex(org_id), do: system(fn -> Estimate.Search.reindex_all(org_id) end)
+
+  # An operator task, not a request: it has no organization or user, so under the
+  # `estimate_app` role row-level security would hide every source row. Run it as the
+  # table owner, the way other system work does.
+  defp system(fun), do: Estimate.Repo.without_rls(fun)
+
   defp reindex_org(org_id) do
     Mix.shell().info("Reindexing organization #{org_id}...")
-    Estimate.Search.reindex_all(org_id)
+    reindex(org_id)
     Mix.shell().info("Done!")
   end
 end

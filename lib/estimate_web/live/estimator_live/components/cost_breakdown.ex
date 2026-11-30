@@ -46,7 +46,7 @@ defmodule EstimateWeb.EstimatorLive.Components.CostBreakdown do
                 {format_cost(@totals.breakdown.base_cost, @currency)}
               </p>
               <p class="text-xs text-base-content/40 mt-1">
-                {format_hours(@totals.breakdown.total_hours)} hours
+                {base_hours_label(@totals.breakdown.total_hours)} hours
               </p>
             </div>
             <div class="bg-info/10 rounded-lg p-4">
@@ -175,5 +175,11 @@ defmodule EstimateWeb.EstimatorLive.Components.CostBreakdown do
       </div>
     </div>
     """
+  end
+
+  # format_hours/1 is blank for zero (an empty grid cell); the base-cost line
+  # states it.
+  defp base_hours_label(hours) do
+    if Decimal.eq?(hours, 0), do: "0", else: format_hours(hours)
   end
 end

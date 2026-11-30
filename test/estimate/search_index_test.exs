@@ -95,6 +95,30 @@ defmodule Estimate.SearchIndexTest do
       assert Repo.get_by!(SearchIndex, searchable_type: "project").subtitle == "Parentco"
     end
 
+    test "an estimation whose project has no customer loaded is still indexed",
+         %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Lazyco"})
+      project = project_fixture(customer, owner, %{"name" => "Lazyproject"})
+      estimation = estimation_fixture(project, %{name: "Lazyplan"})
+      Repo.delete_all(SearchIndex)
+
+      unloaded = Repo.get!(Project, project.id)
+      assert %Ecto.Association.NotLoaded{} = unloaded.customer
+
+      assert {:ok, _} =
+               Search.index_estimation(%{
+                 Repo.get!(Estimation, estimation.id)
+                 | project: unloaded
+               })
+
+      row = Repo.get_by!(SearchIndex, searchable_type: "estimation")
+
+      assert {row.title, row.subtitle, row.organization_id} ==
+               {"Lazyplan", "Lazyco / Lazyproject", org.id}
+
+      assert row.project_id == project.id
+    end
+
     test "a missing parent is reported, not raised", %{org: org, owner: owner} do
       project = project_fixture(nil, owner)
       estimation = estimation_fixture(project)

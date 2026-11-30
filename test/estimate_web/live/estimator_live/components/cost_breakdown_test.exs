@@ -140,7 +140,7 @@ defmodule EstimateWeb.EstimatorLive.Components.CostBreakdownTest do
     test "an estimation without epics shows zero figures and no role rows" do
       doc = [] |> Totals.compute([], false) |> render_panel(true)
 
-      assert squish(doc) =~ "Base Cost -"
+      assert squish(doc) =~ "Base Cost - 0 hours"
       assert squish(doc) =~ "PM Overhead - ~0%"
       assert squish(doc) =~ "Grand Total - incl. overheads"
       assert doc |> LazyHTML.query("tbody tr") |> Enum.count() == 0

@@ -108,7 +108,8 @@ defmodule EstimateWeb.Format do
     end
   end
 
-  def parse_decimal(value) when is_number(value), do: Decimal.new(value)
+  def parse_decimal(value) when is_integer(value), do: Decimal.new(value)
+  def parse_decimal(value) when is_float(value), do: Decimal.from_float(value)
   def parse_decimal(_), do: Decimal.new(0)
 
   @doc """

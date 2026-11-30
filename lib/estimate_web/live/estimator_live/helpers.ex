@@ -98,16 +98,7 @@ defmodule EstimateWeb.EstimatorLive.Helpers do
   defp non_empty(""), do: nil
   defp non_empty(s), do: s
 
-  def parse_decimal(value) when is_binary(value) do
-    case Decimal.parse(value) do
-      {decimal, ""} -> decimal
-      {decimal, remainder} -> if String.trim(remainder) == "", do: decimal, else: Decimal.new(0)
-      :error -> Decimal.new(0)
-    end
-  end
-
-  def parse_decimal(value) when is_number(value), do: Decimal.new(value)
-  def parse_decimal(_), do: Decimal.new(0)
+  defdelegate parse_decimal(value), to: EstimateWeb.Format
 
   @doc "Roles as displayed: with all-in (overhead-inclusive) hourly rates when the toggle is on."
   def display_roles(roles, true), do: Calculator.roles_with_all_in_rates(roles)
