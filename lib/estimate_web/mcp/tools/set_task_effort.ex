@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.SetTaskEffort do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :task_id, :string, required: true
@@ -28,7 +28,7 @@ defmodule EstimateWeb.MCP.Tools.SetTaskEffort do
              EstimationEngine.upsert_task_estimate(
                task.id,
                role.id,
-               %{hours: to_string(num(params.hours))},
+               %{hours: to_string(Params.num(params.hours))},
                estimation.id
              ) do
         {:ok,
@@ -53,12 +53,4 @@ defmodule EstimateWeb.MCP.Tools.SetTaskEffort do
         {:ok, role}
     end
   end
-
-  # `to_string/1` on a float always keeps a `.0` (Elixir never prints a bare
-  # integer for a float), and the `:decimal` column cast preserves that scale
-  # verbatim — so a whole-number `hours` would otherwise serialize back as
-  # "5.0" instead of "5". Drop the fraction when the value is integral, same
-  # convention as `AddTask.num/1` and `UpdateEstimationRole.num/1`.
-  defp num(n) when n == trunc(n), do: trunc(n)
-  defp num(n), do: n
 end

@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateEstimationRole do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :id, :string, required: true, description: "Estimation role UUID"
@@ -42,16 +42,10 @@ defmodule EstimateWeb.MCP.Tools.UpdateEstimationRole do
     |> Enum.reject(fn {k, v} -> is_nil(v) and k in @numeric_fields end)
     |> Map.new(fn
       {k, v} when k in @numeric_fields ->
-        {to_string(k), num(v)}
+        {to_string(k), to_string(Params.num(v))}
 
       {k, v} ->
         {to_string(k), v}
     end)
   end
-
-  # See EstimateWeb.MCP.Tools.AddEstimationRole.num/1 — whole-number floats
-  # need their `.0` dropped before the `:decimal` cast, or the unconstrained
-  # `hourly_rate` column round-trips it verbatim (e.g. "100.0" not "100").
-  defp num(n) when n == trunc(n), do: n |> trunc() |> to_string()
-  defp num(n), do: to_string(n)
 end

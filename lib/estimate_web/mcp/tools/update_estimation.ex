@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateEstimation do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :id, :string, required: true, description: "Estimation UUID"
@@ -30,21 +30,8 @@ defmodule EstimateWeb.MCP.Tools.UpdateEstimation do
   end
 
   defp change_attrs(params, org_id) do
-    with {:ok, currency} <- currency_change(params, org_id) do
-      base =
-        params |> Map.take([:name, :description]) |> Map.new(fn {k, v} -> {to_string(k), v} end)
-
-      {:ok, Map.merge(base, currency)}
-    end
-  end
-
-  defp currency_change(params, org_id) do
-    case Map.fetch(params, :currency) do
-      :error ->
-        {:ok, %{}}
-
-      {:ok, code} ->
-        with {:ok, id} <- Write.resolve_currency(code, org_id), do: {:ok, %{"currency_id" => id}}
+    with {:ok, currency} <- Params.currency_change(params, org_id, "currency_id") do
+      {:ok, Map.merge(Params.attrs(params, [:name, :description]), currency)}
     end
   end
 end

@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.AddEstimationRole do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :estimation_id, :string, required: true
@@ -50,14 +50,5 @@ defmodule EstimateWeb.MCP.Tools.AddEstimationRole do
   # `EstimationRole` schema's `default: Decimal.new(0)` applies on insert —
   # casting an explicit nil into a NOT NULL column crashes uncaught.
   defp put_num(map, _key, nil), do: map
-  defp put_num(map, key, n), do: Map.put(map, key, num(n))
-
-  # Anubis hands numeric params in as native floats. `to_string/1` on a float
-  # always keeps a `.0` (Elixir never prints a bare integer for a float), and
-  # `:decimal` casting preserves that scale verbatim through insert + reload
-  # (Postgres `numeric` with no declared scale stores exactly what it's
-  # given) — so a whole-number rate would otherwise serialize back as
-  # "100.0" instead of "100". Drop the fraction when the value is integral.
-  defp num(n) when n == trunc(n), do: n |> trunc() |> to_string()
-  defp num(n), do: to_string(n)
+  defp put_num(map, key, n), do: Map.put(map, key, to_string(Params.num(n)))
 end

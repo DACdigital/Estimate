@@ -9,7 +9,7 @@ defmodule EstimateWeb.MCP.Tools.AddTask do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :epic_id, :string, required: true
@@ -58,21 +58,11 @@ defmodule EstimateWeb.MCP.Tools.AddTask do
   defp resolve_efforts(efforts, roles_by_abbrev) do
     Enum.reduce_while(efforts, {:ok, %{}}, fn {abbrev, hours}, {:ok, acc} ->
       case Map.fetch(roles_by_abbrev, abbrev) do
-        {:ok, role_id} -> {:cont, {:ok, Map.put(acc, role_id, num(hours))}}
+        {:ok, role_id} -> {:cont, {:ok, Map.put(acc, role_id, Params.num(hours))}}
         :error -> {:halt, {:error, unknown_abbrev_msg(abbrev, roles_by_abbrev)}}
       end
     end)
   end
-
-  # `create_task_with_estimates/3` does `to_string(hours)` on whatever value
-  # is in this map before casting to the `:decimal` column. `to_string/1` on
-  # a float always keeps a `.0` (Elixir never prints a bare integer for a
-  # float), and `:decimal` casting preserves that scale verbatim — so a
-  # whole-number effort would otherwise serialize back as "8.0" instead of
-  # "8". Drop the fraction when the value is integral, same convention as
-  # `AddEstimationRole.num/1`.
-  defp num(n) when n == trunc(n), do: trunc(n)
-  defp num(n), do: n
 
   defp unknown_abbrev_msg(abbrev, roles_by_abbrev) do
     valid = roles_by_abbrev |> Map.keys() |> Enum.sort() |> Enum.join(", ")

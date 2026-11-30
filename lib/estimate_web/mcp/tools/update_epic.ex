@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateEpic do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :id, :string, required: true, description: "Epic UUID"
@@ -17,10 +17,8 @@ defmodule EstimateWeb.MCP.Tools.UpdateEpic do
     Write.execute(frame, Authz.edit_gate(:epic, params.id), fn %{org_id: org_id} ->
       epic = EstimationEngine.get_epic!(params.id, org_id)
 
-      attrs =
-        params |> Map.take([:name, :description]) |> Map.new(fn {k, v} -> {to_string(k), v} end)
-
-      with {:ok, updated} <- EstimationEngine.update_epic(epic, attrs) do
+      with {:ok, updated} <-
+             EstimationEngine.update_epic(epic, Params.attrs(params, [:name, :description])) do
         pid = EstimationEngine.get_estimation_project_id(updated.estimation_id, org_id)
 
         {:ok,

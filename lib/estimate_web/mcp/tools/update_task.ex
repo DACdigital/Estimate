@@ -4,7 +4,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateTask do
   use Anubis.Server.Component, type: :tool
 
   alias Estimate.EstimationEngine
-  alias EstimateWeb.MCP.{Authz, Serializers, Write}
+  alias EstimateWeb.MCP.{Authz, Params, Serializers, Write}
 
   schema do
     field :id, :string, required: true, description: "Task UUID"
@@ -18,10 +18,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateTask do
     Write.execute(frame, Authz.edit_gate(:task, params.id), fn %{org_id: org_id} ->
       task = EstimationEngine.get_task!(params.id, org_id)
 
-      attrs =
-        params
-        |> Map.take([:name, :description, :priority])
-        |> Map.new(fn {k, v} -> {to_string(k), v} end)
+      attrs = Params.attrs(params, [:name, :description, :priority])
 
       with {:ok, updated} <- EstimationEngine.update_task(task, attrs) do
         updated = Estimate.Repo.preload(updated, :estimates)
