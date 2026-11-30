@@ -60,6 +60,8 @@ jobs:
 
       - run: mix compile --warnings-as-errors
 
+      - run: mix lint
+
       # `mix test` alias runs ecto.create + ecto.migrate (migrations create the
       # estimate_app RLS role).
-      - run: mix test
+      - run: mix test --cover

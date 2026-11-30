@@ -178,6 +178,8 @@ defmodule Estimate.Repo do
   org, so a `with_org_context` call nested inside `fun` must not mistake a
   stale marker for still being in that org's context and skip its setup.
   """
+  # prev_role comes from quote_ident(current_user) selected in this function; role names cannot be bind parameters.
+  # sobelow_skip ["SQL.Query"]
   def without_rls(fun) when is_function(fun, 0) do
     checkout(fn ->
       %{rows: [[prev_role, prev_org, prev_user]]} =

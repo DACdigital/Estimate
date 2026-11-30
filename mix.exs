@@ -11,7 +11,27 @@ defmodule Estimate.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      test_coverage: [
+        summary: [threshold: 80],
+        ignore_modules: [
+          ~r/^Inspect\./,
+          Estimate.Schema,
+          EstimateWeb,
+          EstimateWeb.Gettext,
+          Estimate.DataCase,
+          EstimateWeb.ConnCase,
+          Estimate.AccountsFixtures,
+          Estimate.CRMFixtures,
+          Estimate.EstimationEngineFixtures,
+          Estimate.MCPFixtures,
+          Estimate.MCPTestHelpers,
+          Estimate.PortfolioFixtures,
+          Estimate.TemplatesFixtures,
+          EstimateWeb.EstimatorLiveHelpers,
+          EstimateWeb.TemplatesLiveHelpers
+        ]
+      ]
     ]
   end
 
@@ -27,7 +47,7 @@ defmodule Estimate.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test]
+      preferred_envs: [precommit: :test, lint: :test]
     ]
   end
 
@@ -50,6 +70,7 @@ defmodule Estimate.MixProject do
       {:lazy_html, ">= 0.1.0", only: :test},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
       {:phoenix_live_dashboard, "~> 0.8.3"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.3", runtime: Mix.env() == :dev},
@@ -99,6 +120,7 @@ defmodule Estimate.MixProject do
         "esbuild estimate --minify",
         "phx.digest"
       ],
+      lint: ["credo --strict", "sobelow --config", "deps.audit", "hex.audit"],
       precommit: [
         "compile --warnings-as-errors",
         "deps.unlock --unused",

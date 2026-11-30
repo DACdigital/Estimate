@@ -3,6 +3,8 @@ defmodule EstimateWeb.Router do
 
   import EstimateWeb.UserAuth
 
+  # CSP is set by EstimateWeb.Plugs.ContentSecurityPolicy two lines below put_secure_browser_headers.
+  # sobelow_skip ["Config.CSP"]
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session

@@ -52,6 +52,8 @@ defmodule EstimateWeb.UserLive.TotpSetup do
     """
   end
 
+  # qr_svg is SVG generated server-side by EQRCode from the user's own TOTP URI; no client-supplied markup.
+  # sobelow_skip ["XSS.Raw"]
   defp step_qr(assigns) do
     ~H"""
     <div class="p-6">
