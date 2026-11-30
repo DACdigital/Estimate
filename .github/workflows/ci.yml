@@ -65,3 +65,10 @@ jobs:
       # `mix test` alias runs ecto.create + ecto.migrate (migrations create the
       # estimate_app RLS role).
       - run: mix test --cover
+
+      # Dummy credentials, scratch DB estimate_prodshape only. The script sets
+      # MIX_ENV=prod itself; overridden here too so the job-level `test` can't leak.
+      - name: Prod-shape database check (plain owner migrations + RLS under estimate_app)
+        env:
+          MIX_ENV: prod
+        run: bash priv/ci/prod_shape_check.sh

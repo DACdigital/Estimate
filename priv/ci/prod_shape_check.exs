@@ -1,0 +1,115 @@
+# RLS check for the prod-shape run (see prod_shape_check.sh). Runs under
+# MIX_ENV=prod WITHOUT SKIP_RLS_ROLE, so every pooled connection performs
+# `SET ROLE estimate_app` in Estimate.Repo.after_connect/1 like production.
+#
+# Isolation is exercised through the app's own wrapper, Repo.ensure_org_context/1
+# (org/user taken from Repo.put_org_id/1 + put_user_id/1), exactly as the context
+# modules do. A bare Repo.all/1 carries no org context and must see nothing.
+
+alias Estimate.{Accounts, CRM, Portfolio, Repo}
+alias Estimate.Portfolio.Project
+
+fail = fn msg ->
+  IO.puts(:stderr, "PROD-SHAPE CHECK FAILED: #{msg}")
+  System.halt(1)
+end
+
+expect = fn label, expected, seen ->
+  if expected != seen do
+    fail.("#{label}: expected #{inspect(expected)}, saw #{inspect(seen)}")
+  end
+
+  IO.puts("ok  #{label}")
+end
+
+scalar = fn sql ->
+  %{rows: [[v]]} = Repo.query!(sql, [])
+  v
+end
+
+# --- Preconditions: the check must not pass vacuously -------------------------
+expect.("running under MIX_ENV=prod", :prod, Mix.env())
+expect.("SKIP_RLS_ROLE is not set", nil, System.get_env("SKIP_RLS_ROLE"))
+expect.("connected database", "estimate_prodshape", scalar.("SELECT current_database()"))
+
+expect.(
+  "session_user is the plain owner",
+  "estimate_prodshape_owner",
+  scalar.("SELECT session_user::text")
+)
+
+expect.(
+  "session user is not a superuser",
+  false,
+  scalar.("SELECT rolsuper FROM pg_roles WHERE rolname = session_user")
+)
+
+expect.(
+  "app connection runs as estimate_app (after_connect SET ROLE)",
+  "estimate_app",
+  scalar.("SELECT current_user::text")
+)
+
+# --- Data: two orgs, one project each -----------------------------------------
+suffix = System.unique_integer([:positive])
+
+make_org = fn tag ->
+  {:ok, %{user: user, organization: org}} =
+    Accounts.register_user_with_organization(
+      %{
+        email: "#{tag}-#{suffix}@prodshape.invalid",
+        name: "Org #{tag}",
+        password: "prodshape-pw-#{suffix}"
+      },
+      %{name: "Prodshape #{tag} #{suffix}"}
+    )
+
+  Repo.put_org_id(org.id)
+  Repo.put_user_id(user.id)
+
+  {:ok, customer} =
+    CRM.create_customer(org.id, %{"key" => "C#{tag}", "name" => "Customer #{tag}"})
+
+  {:ok, project} =
+    Portfolio.create_project(%{"name" => "Project #{tag}"}, customer.id, user.id, org.id)
+
+  %{org: org, user: user, project: project}
+end
+
+a = make_org.("A")
+b = make_org.("B")
+
+as = fn %{org: org, user: user}, fun ->
+  Repo.put_org_id(org.id)
+  Repo.put_user_id(user.id)
+  Repo.ensure_org_context(fun)
+end
+
+visible_ids = fn who ->
+  as.(who, fn -> Repo.all(Project) |> Enum.map(& &1.id) |> Enum.sort() end)
+end
+
+# Each org really has its own project, so "does not see the other's" is meaningful.
+expect.("org A sees exactly its own project", [a.project.id], visible_ids.(a))
+expect.("org B sees exactly its own project", [b.project.id], visible_ids.(b))
+
+# Cross-org probes by primary key.
+expect.(
+  "org A cannot fetch B's project by id",
+  nil,
+  as.(a, fn -> Repo.get(Project, b.project.id) end)
+)
+
+expect.(
+  "org B cannot fetch A's project by id",
+  nil,
+  as.(b, fn -> Repo.get(Project, a.project.id) end)
+)
+
+# No org context at all: a bare query on an estimate_app connection sees nothing.
+Process.delete(:rls_org_id)
+Process.delete(:rls_user_id)
+Process.delete(:rls_ctx)
+expect.("no org context sees no projects", [], Repo.all(Project))
+
+IO.puts("PROD-SHAPE CHECK PASSED")

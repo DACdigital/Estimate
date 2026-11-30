@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Prod-shape database check:
+#   1. every migration runs as a plain NOSUPERUSER owner of the database
+#   2. under MIX_ENV=prod with `SET ROLE estimate_app` on every connection,
+#      row-level security isolates organizations.
+# Superuser tests cannot see either failure class. Needs no psql: the
+# superuser setup goes through Postgrex via `mix run`.
+#
+# Env (optional):
+#   PRODSHAPE_ADMIN_URL  superuser URL, default ecto://postgres:postgres@localhost:5499/postgres
+# Only ever touches database estimate_prodshape and role estimate_prodshape_owner.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+export PRODSHAPE_ADMIN_URL="${PRODSHAPE_ADMIN_URL:-ecto://postgres:postgres@localhost:5499/postgres}"
+# Dummy, throwaway credentials for a scratch role in a scratch database.
+export PRODSHAPE_OWNER_PASSWORD="prodshape_owner_pw"
+
+# Explicit prod runtime config; overrides anything inherited from the caller.
+export MIX_ENV=prod
+export DATABASE_URL="ecto://estimate_prodshape_owner:${PRODSHAPE_OWNER_PASSWORD}@localhost:5499/estimate_prodshape"
+export SECRET_KEY_BASE="prodshape-dummy-secret-key-base-not-a-secret-0123456789abcdefghijklmnopqrstuvwxyz"
+export PHX_HOST="localhost"
+export POOL_SIZE="5"
+unset PHX_SERVER SKIP_RLS_ROLE ENCRYPTION_KEY DATABASE_ROLE_PASSWORD
+
+step() { printf '\n==> %s\n' "$*"; }
+
+step "Compile (MIX_ENV=prod)"
+mix deps.get --only prod
+mix compile
+
+step "Setup: scratch owner role + database (as superuser)"
+mix run --no-start priv/ci/prod_shape_setup.exs
+
+step "Migrate as plain owner (SKIP_RLS_ROLE=true, as the release does)"
+SKIP_RLS_ROLE=true mix ecto.migrate
+
+step "RLS check (connections SET ROLE estimate_app)"
+mix run priv/ci/prod_shape_check.exs
+
+printf '\nProd-shape check passed.\n'
