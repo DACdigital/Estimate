@@ -9,11 +9,16 @@ defmodule EstimateWeb.UserLive.TotpVerification do
         <:subtitle>Enter the code from your authenticator app</:subtitle>
       </.auth_header>
 
+      <%!--
+        phx-update="ignore" keeps a typed code from being wiped by a LiveView re-render
+        (the form is a plain POST, not a LiveView form). The id differs per mode so the
+        client replaces the form, and thus the input, when the mode is toggled.
+      --%>
       <form
         action={~p"/users/two-factor/verify"}
         method="post"
         class="space-y-4"
-        id="totp_form"
+        id={if @use_backup, do: "totp_form_backup", else: "totp_form"}
         phx-update="ignore"
       >
         <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />

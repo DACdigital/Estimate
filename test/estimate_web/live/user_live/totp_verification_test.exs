@@ -59,8 +59,41 @@ defmodule EstimateWeb.UserLive.TotpVerificationTest do
       %{lv: lv}
     end
 
-    # The code <input> itself is NOT asserted: the form carries phx-update="ignore",
-    # so its inputs never change after mount (see "Bugs found" in the task report).
+    # The form carries phx-update="ignore" (a typed value must survive re-renders), so the
+    # browser only replaces it when its DOM id changes. LiveViewTest does not emulate
+    # ignore; the id is what we can assert.
+    test "the form id changes with the mode so the browser replaces the ignored form", %{lv: lv} do
+      assert has_element?(lv, "form#totp_form")
+      refute has_element?(lv, "form#totp_form_backup")
+
+      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+
+      assert has_element?(lv, "form#totp_form_backup")
+      refute has_element?(lv, "form#totp_form")
+
+      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+
+      assert has_element?(lv, "form#totp_form")
+      refute has_element?(lv, "form#totp_form_backup")
+    end
+
+    test "backup mode renders an input that fits an 8-character code; toggling back restores the 6-digit one",
+         %{lv: lv} do
+      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+
+      assert has_element?(lv, ~s(#totp_form_backup input[name="code"][placeholder="Backup code"]))
+      refute has_element?(lv, "#totp_form_backup input[maxlength]")
+      refute has_element?(lv, "#totp_form_backup input[inputmode]")
+      assert has_element?(lv, ~s(#totp_form_backup[action="/users/two-factor/verify"]))
+
+      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+
+      assert has_element?(
+               lv,
+               ~s(#totp_form input[name="code"][maxlength="6"][inputmode="numeric"])
+             )
+    end
+
     test "flips the toggle label between the two modes", %{lv: lv} do
       assert has_element?(lv, ~s(button[phx-click="toggle_backup"]), "Use a backup code")
 
@@ -102,6 +135,25 @@ defmodule EstimateWeb.UserLive.TotpVerificationTest do
 
       {:ok, lv, _html} = live(recycle(verified), ~p"/users/two-factor")
       assert has_element?(lv, "#totp_form")
+    end
+
+    test "a backup code posted through the toggled form's own action and field names logs in", %{
+      conn: conn,
+      user: user,
+      backup: backup
+    } do
+      {:ok, lv, _html} = live(conn, ~p"/users/two-factor")
+      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+
+      form = lv |> element("#totp_form_backup") |> render() |> LazyHTML.from_fragment()
+      [action] = form |> LazyHTML.query("form") |> LazyHTML.attribute("action")
+      [field] = form |> LazyHTML.query("input[name=code]") |> LazyHTML.attribute("name")
+      [csrf] = form |> LazyHTML.query("input[name=_csrf_token]") |> LazyHTML.attribute("value")
+
+      verified = post(conn, action, %{field => backup, "_csrf_token" => csrf})
+
+      token = get_session(verified, :user_token)
+      assert Accounts.get_user_by_session_token(token).id == user.id
     end
 
     test "a backup code logs in once and is then spent", %{conn: conn, user: user, backup: backup} do
