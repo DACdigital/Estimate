@@ -289,29 +289,7 @@ defmodule EstimateWeb.SettingsLive.Currencies do
   @impl true
   def handle_event("set_main", %{"id" => id}, socket) do
     require_admin(socket, fn ->
-      currency = Currencies.get_currency!(id, socket.assigns.org_id)
-
-      case Currencies.set_main_currency(currency) do
-        {:ok, _} ->
-          {flash_suffix, rates_fetched_at} =
-            case Currencies.fetch_and_apply_rates(socket.assigns.org_id) do
-              {:ok, %{fetched_at: ts}} -> {" · rates refreshed", ts}
-              _ -> {"", socket.assigns.rates_fetched_at}
-            end
-
-          currencies = Currencies.list_currencies(socket.assigns.org_id)
-          main = Enum.find(currencies, & &1.is_main)
-
-          {:noreply,
-           socket
-           |> put_flash(:info, "#{currency.code} is now main#{flash_suffix}")
-           |> assign(:currencies, currencies)
-           |> assign(:main_currency, main)
-           |> assign(:rates_fetched_at, rates_fetched_at)}
-
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, "Could not set main currency")}
-      end
+      with_currency(socket, id, &set_main(&1, &2))
     end)
   end
 
@@ -340,17 +318,16 @@ defmodule EstimateWeb.SettingsLive.Currencies do
   def handle_event("update_field", %{"id" => id, "field" => field, "value" => value}, socket)
       when field in @editable_fields do
     require_admin(socket, fn ->
-      currency = Currencies.get_currency!(id, socket.assigns.org_id)
-      attrs = %{field => value}
+      with_currency(socket, id, fn currency, socket ->
+        case Currencies.update_currency(currency, %{field => value}) do
+          {:ok, _} ->
+            {:noreply,
+             assign(socket, :currencies, Currencies.list_currencies(socket.assigns.org_id))}
 
-      case Currencies.update_currency(currency, attrs) do
-        {:ok, _} ->
-          currencies = Currencies.list_currencies(socket.assigns.org_id)
-          {:noreply, assign(socket, :currencies, currencies)}
-
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, "Could not update #{field}")}
-      end
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Could not update #{field}")}
+        end
+      end)
     end)
   end
 
@@ -360,42 +337,24 @@ defmodule EstimateWeb.SettingsLive.Currencies do
 
   def handle_event("toggle_position", %{"id" => id}, socket) do
     require_admin(socket, fn ->
-      currency = Currencies.get_currency!(id, socket.assigns.org_id)
-      new_position = if currency.symbol_position == "prefix", do: "suffix", else: "prefix"
+      with_currency(socket, id, fn currency, socket ->
+        new_position = if currency.symbol_position == "prefix", do: "suffix", else: "prefix"
 
-      case Currencies.update_currency(currency, %{symbol_position: new_position}) do
-        {:ok, _} ->
-          currencies = Currencies.list_currencies(socket.assigns.org_id)
-          {:noreply, assign(socket, :currencies, currencies)}
+        case Currencies.update_currency(currency, %{symbol_position: new_position}) do
+          {:ok, _} ->
+            {:noreply,
+             assign(socket, :currencies, Currencies.list_currencies(socket.assigns.org_id))}
 
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, "Could not update symbol position")}
-      end
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Could not update symbol position")}
+        end
+      end)
     end)
   end
 
   def handle_event("update_rate", %{"id" => id, "value" => rate_str}, socket) do
     require_admin(socket, fn ->
-      currency = Currencies.get_currency!(id, socket.assigns.org_id)
-
-      case Decimal.parse(rate_str) do
-        {rate, _} ->
-          if Decimal.gt?(rate, 0) do
-            case Currencies.update_currency(currency, %{exchange_rate: rate}) do
-              {:ok, _} ->
-                currencies = Currencies.list_currencies(socket.assigns.org_id)
-                {:noreply, assign(socket, :currencies, currencies)}
-
-              {:error, _} ->
-                {:noreply, put_flash(socket, :error, "Could not update rate")}
-            end
-          else
-            {:noreply, put_flash(socket, :error, "Rate must be positive")}
-          end
-
-        :error ->
-          {:noreply, put_flash(socket, :error, "Invalid rate")}
-      end
+      with_currency(socket, id, &update_rate(&1, &2, rate_str))
     end)
   end
 
@@ -435,8 +394,9 @@ defmodule EstimateWeb.SettingsLive.Currencies do
   end
 
   def handle_event("confirm_delete", %{"id" => id}, socket) do
-    currency = Currencies.get_currency!(id, socket.assigns.org_id)
-    {:noreply, assign(socket, :deleting_currency, currency)}
+    with_currency(socket, id, fn currency, socket ->
+      {:noreply, assign(socket, :deleting_currency, currency)}
+    end)
   end
 
   def handle_event("cancel_delete", _params, socket) do
@@ -445,37 +405,111 @@ defmodule EstimateWeb.SettingsLive.Currencies do
 
   def handle_event("delete_currency", _params, socket) do
     require_admin(socket, fn ->
-      currency = socket.assigns.deleting_currency
-
-      case Currencies.delete_currency(currency) do
-        {:ok, _} ->
-          currencies = Currencies.list_currencies(socket.assigns.org_id)
-
-          {:noreply,
-           socket
-           |> put_flash(:info, "Currency deleted")
-           |> assign(:currencies, currencies)
-           |> assign(:deleting_currency, nil)}
-
-        {:error, :is_main_currency} ->
-          {:noreply,
-           socket
-           |> put_flash(:error, "Cannot delete main currency")
-           |> assign(:deleting_currency, nil)}
-
-        {:error, %Ecto.Changeset{} = cs} ->
-          {:noreply,
-           socket
-           |> put_flash(:error, "Cannot delete currency: #{errors_on_id(cs)}")
-           |> assign(:deleting_currency, nil)}
-
-        {:error, _} ->
-          {:noreply,
-           socket
-           |> put_flash(:error, "Could not delete currency")
-           |> assign(:deleting_currency, nil)}
+      case socket.assigns.deleting_currency do
+        nil -> {:noreply, socket}
+        %{id: id} -> with_currency(socket, id, &delete_currency/2)
       end
     end)
+  end
+
+  # Looks the currency up inside the current organization. An id that is
+  # unknown, foreign or malformed (a forged event, a row another admin deleted)
+  # answers a flash and a refreshed list instead of crashing the view.
+  defp with_currency(socket, id, fun) do
+    case fetch_currency(socket, id) do
+      {:ok, currency} ->
+        fun.(currency, socket)
+
+      :error ->
+        {:noreply,
+         socket
+         |> assign(:currencies, Currencies.list_currencies(socket.assigns.org_id))
+         |> assign(:deleting_currency, nil)
+         |> put_flash(:error, "Currency not found")}
+    end
+  end
+
+  defp fetch_currency(socket, id) do
+    case Currencies.get_currency(id, socket.assigns.org_id) do
+      nil -> :error
+      currency -> {:ok, currency}
+    end
+  end
+
+  defp set_main(currency, socket) do
+    case Currencies.set_main_currency(currency) do
+      {:ok, _} ->
+        {flash_suffix, rates_fetched_at} =
+          case Currencies.fetch_and_apply_rates(socket.assigns.org_id) do
+            {:ok, %{fetched_at: ts}} -> {" · rates refreshed", ts}
+            _ -> {"", socket.assigns.rates_fetched_at}
+          end
+
+        currencies = Currencies.list_currencies(socket.assigns.org_id)
+        main = Enum.find(currencies, & &1.is_main)
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{currency.code} is now main#{flash_suffix}")
+         |> assign(:currencies, currencies)
+         |> assign(:main_currency, main)
+         |> assign(:rates_fetched_at, rates_fetched_at)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not set main currency")}
+    end
+  end
+
+  defp update_rate(currency, socket, rate_str) do
+    case Decimal.parse(rate_str) do
+      {rate, _} ->
+        if Decimal.gt?(rate, 0) do
+          case Currencies.update_currency(currency, %{exchange_rate: rate}) do
+            {:ok, _} ->
+              currencies = Currencies.list_currencies(socket.assigns.org_id)
+              {:noreply, assign(socket, :currencies, currencies)}
+
+            {:error, _} ->
+              {:noreply, put_flash(socket, :error, "Could not update rate")}
+          end
+        else
+          {:noreply, put_flash(socket, :error, "Rate must be positive")}
+        end
+
+      :error ->
+        {:noreply, put_flash(socket, :error, "Invalid rate")}
+    end
+  end
+
+  defp delete_currency(currency, socket) do
+    case Currencies.delete_currency(currency) do
+      {:ok, _} ->
+        currencies = Currencies.list_currencies(socket.assigns.org_id)
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "Currency deleted")
+         |> assign(:currencies, currencies)
+         |> assign(:deleting_currency, nil)}
+
+      {:error, :is_main_currency} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Cannot delete main currency")
+         |> assign(:deleting_currency, nil)}
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Cannot delete currency: #{errors_on_id(cs)}")
+         |> assign(:deleting_currency, nil)}
+
+      {:error, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Could not delete currency")
+         |> assign(:deleting_currency, nil)}
+    end
   end
 
   defp errors_on_id(changeset) do

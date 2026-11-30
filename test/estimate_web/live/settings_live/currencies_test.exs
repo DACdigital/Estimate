@@ -216,21 +216,52 @@ defmodule EstimateWeb.SettingsLive.CurrenciesTest do
       assert Decimal.equal?(Repo.reload!(usd).exchange_rate, Decimal.new(1))
     end
 
-    test "another organization's currency id cannot be edited", %{conn: conn, org: org} do
-      %{organization: other} = Estimate.AccountsFixtures.user_with_organization_fixture()
-      foreign = by_code(other, "EUR")
+    for {event, extra} <- [
+          {"set_main", %{}},
+          {"update_field", %{"field" => "name", "value" => "Hacked"}},
+          {"toggle_position", %{}},
+          {"update_rate", %{"value" => "9"}},
+          {"confirm_delete", %{}}
+        ] do
+      for {label, kind} <- [{"another organization's", :foreign}, {"a malformed", :malformed}] do
+        test "#{event} with #{label} currency id answers Currency not found", %{
+          conn: conn,
+          org: org
+        } do
+          %{organization: other} = Estimate.AccountsFixtures.user_with_organization_fixture()
+          foreign = by_code(other, "EUR")
+          id = if unquote(kind) == :foreign, do: foreign.id, else: "not-a-uuid"
+          mine = by_code(org, "EUR")
+          {:ok, lv, _} = live(conn, ~p"/org/#{org.id}/settings/currencies")
+
+          render_click(lv, unquote(event), Map.put(unquote(Macro.escape(extra)), "id", id))
+
+          assert has_element?(lv, "#flash-error", "Currency not found")
+          refute has_element?(lv, "#delete-currency-modal")
+          assert Repo.reload!(foreign) == foreign
+          assert Repo.reload!(mine) == mine
+
+          # the view is still usable
+          render_click(lv, "toggle_position", %{"id" => mine.id})
+          refute Repo.reload!(mine).symbol_position == mine.symbol_position
+        end
+      end
+    end
+
+    test "deleting a currency another admin already deleted answers Currency not found", %{
+      conn: conn,
+      org: org
+    } do
+      eur = by_code(org, "EUR")
       {:ok, lv, _} = live(conn, ~p"/org/#{org.id}/settings/currencies")
 
-      # org-scoped lookup finds nothing: the view process dies (404 semantics),
-      # the foreign row is never touched
-      Process.flag(:trap_exit, true)
+      render_click(lv, "confirm_delete", %{"id" => eur.id})
+      Repo.delete!(eur)
+      render_click(lv, "delete_currency", %{})
 
-      ExUnit.CaptureLog.capture_log(fn ->
-        assert {{%Ecto.NoResultsError{}, _}, _} =
-                 catch_exit(render_click(lv, "toggle_position", %{"id" => foreign.id}))
-      end)
-
-      assert Repo.reload!(foreign).symbol_position == foreign.symbol_position
+      assert has_element?(lv, "#flash-error", "Currency not found")
+      refute has_element?(lv, "[phx-value-id='#{eur.id}']")
+      refute has_element?(lv, "#delete-currency-modal")
     end
   end
 

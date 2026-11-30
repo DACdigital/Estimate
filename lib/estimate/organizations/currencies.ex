@@ -29,6 +29,22 @@ defmodule Estimate.Organizations.Currencies do
     end)
   end
 
+  @doc """
+  The currency of `org_id` with this id, or `nil` (unknown, foreign to the
+  organization, or not a UUID at all).
+  """
+  def get_currency(id, org_id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.ensure_org_context(fn ->
+          Repo.one(from(c in Currency, where: c.id == ^uuid and c.organization_id == ^org_id))
+        end)
+
+      :error ->
+        nil
+    end
+  end
+
   def get_main_currency(org_id) do
     Repo.ensure_org_context(fn ->
       from(c in Currency,
