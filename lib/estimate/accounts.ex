@@ -6,16 +6,18 @@ defmodule Estimate.Accounts do
   """
 
   import Ecto.Query
+  alias Estimate.MCP.OAuth
+  alias Estimate.Organizations.Currencies
   alias Estimate.Repo
 
   alias Estimate.Accounts.{
-    User,
-    Organization,
-    Membership,
-    UserToken,
     Currency,
+    Membership,
+    Organization,
     RoleTemplate,
-    RoleTemplateRate
+    RoleTemplateRate,
+    User,
+    UserToken
   }
 
   @dialyzer :no_opaque
@@ -324,7 +326,7 @@ defmodule Estimate.Accounts do
     |> Repo.transaction()
     |> case do
       {:ok, %{user: user}} ->
-        Estimate.MCP.OAuth.revoke_all_for_user(user.id)
+        OAuth.revoke_all_for_user(user.id)
         {:ok, user}
 
       {:error, :user, changeset, _} ->
@@ -467,7 +469,7 @@ defmodule Estimate.Accounts do
   end
 
   def seed_default_role_templates(org_id) do
-    main_currency = Estimate.Organizations.Currencies.get_main_currency(org_id)
+    main_currency = Currencies.get_main_currency(org_id)
     defaults = RoleTemplate.default_templates()
 
     with {:ok, templates} <-

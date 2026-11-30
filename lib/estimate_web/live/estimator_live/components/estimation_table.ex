@@ -1,4 +1,6 @@
 defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
+  @moduledoc "Function components rendering the estimation grid and its epic header, task and subtotal rows."
+
   use EstimateWeb, :html
 
   import EstimateWeb.EstimatorLive.Helpers

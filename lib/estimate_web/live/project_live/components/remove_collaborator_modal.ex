@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.RemoveCollaboratorModal do
+  @moduledoc "Function component for the remove-collaborator confirmation modal."
+
   use EstimateWeb, :html
 
   attr :removing_collaborator, :map, default: nil

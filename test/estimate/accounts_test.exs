@@ -2,6 +2,7 @@ defmodule Estimate.AccountsTest do
   use Estimate.DataCase
 
   alias Estimate.Accounts
+  alias Estimate.Accounts.RoleTemplate
   alias Estimate.MCP
   alias Estimate.MCP.OAuth
   alias Estimate.Organizations
@@ -56,7 +57,7 @@ defmodule Estimate.AccountsTest do
       assert Decimal.equal?(ba.qa_overhead, Decimal.new(10))
       assert Decimal.equal?(ba.risk_buffer, Decimal.new(10))
 
-      for defaults <- Estimate.Accounts.RoleTemplate.default_templates() do
+      for defaults <- RoleTemplate.default_templates() do
         row = Map.fetch!(seeded, defaults.abbreviation)
 
         for field <- [:pm_overhead, :qa_overhead, :risk_buffer] do

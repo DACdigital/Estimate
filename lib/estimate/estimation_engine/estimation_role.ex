@@ -1,6 +1,9 @@
 defmodule Estimate.EstimationEngine.EstimationRole do
+  @moduledoc "Ecto schema for a role within an estimation, holding its hourly rate, overheads and risk buffer."
+
   use Estimate.Schema
   import Ecto.Changeset
+  alias Estimate.Accounts.RoleTemplate
 
   schema "estimation_roles" do
     field :name, :string
@@ -59,7 +62,7 @@ defmodule Estimate.EstimationEngine.EstimationRole do
   end
 
   def default_roles do
-    Estimate.Accounts.RoleTemplate.default_templates()
+    RoleTemplate.default_templates()
     |> Enum.map(fn t ->
       %{
         name: t.name,

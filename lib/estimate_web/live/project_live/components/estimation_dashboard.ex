@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
+  @moduledoc "Function component for the project estimation dashboard (by role, epic and priority)."
+
   use EstimateWeb, :html
 
   alias Estimate.EstimationEngine.Calculator

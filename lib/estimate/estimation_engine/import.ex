@@ -1,9 +1,9 @@
 defmodule Estimate.EstimationEngine.Import do
   @moduledoc false
 
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.{Epic, Task}
-  alias Estimate.EstimationEngine.{Roles, Helpers}
+  alias Estimate.EstimationEngine.{Helpers, Roles}
+  alias Estimate.Repo
 
   def create_estimation_from_templates(attrs, role_attrs) when is_list(role_attrs) do
     Helpers.build_estimation_multi(attrs, fn estimation ->

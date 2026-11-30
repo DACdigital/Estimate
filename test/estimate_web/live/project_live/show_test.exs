@@ -7,10 +7,10 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
   import Estimate.EstimationEngineFixtures
   import Estimate.TemplatesFixtures
 
-  alias Estimate.Portfolio
-  alias Estimate.Organizations.Currencies
   alias Estimate.EstimationEngine
   alias Estimate.EstimationEngine.JsonImport
+  alias Estimate.Organizations.Currencies
+  alias Estimate.Portfolio
 
   defp assigns(lv), do: :sys.get_state(lv.pid).socket.assigns
 

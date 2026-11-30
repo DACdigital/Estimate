@@ -1,5 +1,6 @@
 defmodule EstimateWeb.HealthController do
   use EstimateWeb, :controller
+  alias Ecto.Adapters.SQL
 
   def liveness(conn, _params) do
     conn
@@ -8,7 +9,7 @@ defmodule EstimateWeb.HealthController do
   end
 
   def readiness(conn, _params) do
-    case Ecto.Adapters.SQL.query(Estimate.Repo, "SELECT 1", [], timeout: 2_000) do
+    case SQL.query(Estimate.Repo, "SELECT 1", [], timeout: 2_000) do
       {:ok, _} ->
         conn
         |> put_status(200)

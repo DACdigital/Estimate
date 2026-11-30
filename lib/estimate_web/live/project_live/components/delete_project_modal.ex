@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.DeleteProjectModal do
+  @moduledoc "Function component for the delete-project confirmation modal."
+
   use EstimateWeb, :html
 
   attr :deleting_project, :boolean, required: true

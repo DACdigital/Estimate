@@ -34,7 +34,7 @@ defmodule EstimateWeb.UserLive.AccountSecurityTest do
       %{user: user, membership: membership} = user_with_organization_fixture()
 
       future =
-        DateTime.utc_now() |> DateTime.add(30 * 86400, :second) |> DateTime.truncate(:second)
+        DateTime.utc_now() |> DateTime.add(30 * 86_400, :second) |> DateTime.truncate(:second)
 
       membership
       |> Ecto.Changeset.change(totp_required_by: future)

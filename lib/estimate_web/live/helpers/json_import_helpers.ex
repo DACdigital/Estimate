@@ -1,4 +1,6 @@
 defmodule EstimateWeb.JsonImportHelpers do
+  @moduledoc "Socket helpers shared by LiveViews that import estimations from JSON."
+
   import Phoenix.Component, only: [assign: 3]
   import Phoenix.LiveView, only: [push_event: 3]
 

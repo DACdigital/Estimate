@@ -14,6 +14,7 @@ defmodule EstimateWeb.EstimatorLive.Authz do
   import Phoenix.Component, only: [assign: 3]
 
   alias Estimate.EstimationEngine
+  alias EstimateWeb.EstimatorLive.Grid
 
   def with_edit_auth(socket, fun) when is_function(fun, 1) do
     if socket.assigns.can_edit do
@@ -43,6 +44,6 @@ defmodule EstimateWeb.EstimatorLive.Authz do
 
     socket
     |> assign(:estimation, estimation)
-    |> EstimateWeb.EstimatorLive.Grid.reset()
+    |> Grid.reset()
   end
 end

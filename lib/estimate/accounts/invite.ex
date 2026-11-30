@@ -1,6 +1,9 @@
 defmodule Estimate.Accounts.Invite do
+  @moduledoc "Ecto schema for an organization invite: join token and code, invited role and expiry."
+
   use Estimate.Schema
   import Ecto.Changeset
+  alias Estimate.Accounts.Membership
 
   @rand_size 32
   @code_alphabet ~c"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -24,7 +27,7 @@ defmodule Estimate.Accounts.Invite do
     |> cast(attrs, [:email, :role, :organization_id, :invited_by_id])
     |> validate_required([:email, :role, :organization_id])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/)
-    |> validate_inclusion(:role, Estimate.Accounts.Membership.assignable_roles())
+    |> validate_inclusion(:role, Membership.assignable_roles())
     |> put_token()
     |> put_expires_at()
     |> unique_constraint(:token)
@@ -34,7 +37,7 @@ defmodule Estimate.Accounts.Invite do
     invite
     |> cast(attrs, [:role, :organization_id, :invited_by_id])
     |> validate_required([:role, :organization_id])
-    |> validate_inclusion(:role, Estimate.Accounts.Membership.assignable_roles())
+    |> validate_inclusion(:role, Membership.assignable_roles())
     |> put_code()
     |> put_token()
     |> put_expires_at()

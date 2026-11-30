@@ -1,19 +1,19 @@
 defmodule EstimateWeb.ProjectLive.Show do
   use EstimateWeb, :live_view
 
+  alias Estimate.Accounts
+  alias Estimate.EstimationEngine
+  alias Estimate.Organizations.Currencies
   alias Estimate.Portfolio
   alias Estimate.Portfolio.Project
-  alias Estimate.EstimationEngine
-  alias Estimate.Accounts
-  alias Estimate.Organizations.Currencies
 
   alias EstimateWeb.ProjectLive.Show.{
-    Details,
+    Collaborators,
     DangerZone,
     Dashboard,
+    Details,
     EstimationModal,
-    Estimations,
-    Collaborators
+    Estimations
   }
 
   import EstimateWeb.JsonImportHelpers

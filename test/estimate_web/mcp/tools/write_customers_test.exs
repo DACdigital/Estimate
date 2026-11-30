@@ -5,6 +5,7 @@ defmodule EstimateWeb.MCP.Tools.WriteCustomersTest do
   import Estimate.MCPTestHelpers
   alias Anubis.Server.Response
   alias EstimateWeb.MCP.Tools.CreateCustomer
+  alias EstimateWeb.MCP.Tools.UpdateCustomer
 
   setup do
     %{user: owner, organization: org} = user_with_organization_fixture()
@@ -61,7 +62,7 @@ defmodule EstimateWeb.MCP.Tools.WriteCustomersTest do
     customer = customer_fixture(org, %{"key" => "ACME", "name" => "Acme"})
 
     assert {:reply, resp, _} =
-             EstimateWeb.MCP.Tools.UpdateCustomer.execute(
+             UpdateCustomer.execute(
                %{id: customer.id, name: "Acme Renamed", currency: "GBP"},
                frame(owner, org)
              )
@@ -78,7 +79,7 @@ defmodule EstimateWeb.MCP.Tools.WriteCustomersTest do
     foreign = customer_fixture(other, %{"key" => "FGN", "name" => "Foreign"})
 
     assert {:reply, %Response{isError: true} = resp, _} =
-             EstimateWeb.MCP.Tools.UpdateCustomer.execute(
+             UpdateCustomer.execute(
                %{id: foreign.id, name: "x"},
                frame(owner, org)
              )

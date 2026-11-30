@@ -2,8 +2,8 @@ defmodule Estimate.Encryption.Rotation do
   @moduledoc "Eagerly re-encrypts every stored secret that is not on the current key version."
   import Ecto.Query
   require Logger
-  alias Estimate.{Encryption, Repo}
   alias Estimate.Accounts.{Organization, User}
+  alias Estimate.{Encryption, Repo}
 
   @spec run() :: %{
           users: non_neg_integer(),

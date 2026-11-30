@@ -1,4 +1,6 @@
 defmodule Estimate.AI.OpenRouter do
+  @moduledoc "OpenRouter HTTP client: cached model listing and search, API key validation and AI description enhancement."
+
   @url "https://openrouter.ai/api/v1/chat/completions"
   @models_url "https://openrouter.ai/api/v1/models"
   @key_url "https://openrouter.ai/api/v1/key"

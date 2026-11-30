@@ -4,8 +4,8 @@ defmodule EstimateWeb.EstimatorLive.EpicsTest do
   import Phoenix.LiveViewTest
   import EstimateWeb.EstimatorLiveHelpers
 
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.Epic
+  alias Estimate.Repo
 
   setup :setup_estimator
 

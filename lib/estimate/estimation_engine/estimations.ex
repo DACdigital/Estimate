@@ -3,9 +3,9 @@ defmodule Estimate.EstimationEngine.Estimations do
 
   import Ecto.Query
   alias Estimate.ChangesetHelpers
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.{Estimation, EstimationRole}
   alias Estimate.Portfolio.Project
+  alias Estimate.Repo
   alias Estimate.Search
 
   @dialyzer :no_opaque
@@ -104,7 +104,7 @@ defmodule Estimate.EstimationEngine.Estimations do
   end
 
   def create_estimation_with_roles(attrs, role_ids) when is_list(role_ids) do
-    alias Estimate.EstimationEngine.{Roles, Helpers}
+    alias Estimate.EstimationEngine.{Helpers, Roles}
 
     Helpers.build_estimation_multi(attrs, fn estimation ->
       project_roles = Estimate.Portfolio.list_project_roles_by_ids(role_ids)

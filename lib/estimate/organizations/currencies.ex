@@ -4,9 +4,9 @@ defmodule Estimate.Organizations.Currencies do
   """
 
   import Ecto.Query
-  alias Estimate.Repo
   alias Estimate.Accounts.Currency
   alias Estimate.Accounts.Organization
+  alias Estimate.Repo
 
   @dialyzer :no_opaque
 

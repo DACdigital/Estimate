@@ -4,6 +4,7 @@ defmodule Estimate.AccountsFixtures do
   entities via the `Estimate.Accounts` context.
   """
   import Ecto.Query
+  alias Estimate.Accounts.Totp
 
   def unique_user_email, do: "user#{System.unique_integer()}@example.com"
   def valid_user_password, do: "hello_world!"
@@ -64,9 +65,9 @@ defmodule Estimate.AccountsFixtures do
   @doc "A registered user with TOTP enabled. Returns %{user:, secret:, backup_codes:}."
   def user_with_totp_fixture(attrs \\ %{}) do
     user = user_fixture(attrs)
-    secret = Estimate.Accounts.Totp.generate_secret()
-    {plain_codes, hashed_codes} = Estimate.Accounts.Totp.generate_backup_codes()
-    {:ok, user} = Estimate.Accounts.Totp.enable_totp(user, secret, hashed_codes)
+    secret = Totp.generate_secret()
+    {plain_codes, hashed_codes} = Totp.generate_backup_codes()
+    {:ok, user} = Totp.enable_totp(user, secret, hashed_codes)
     %{user: user, secret: secret, backup_codes: plain_codes}
   end
 

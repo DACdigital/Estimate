@@ -4,6 +4,7 @@ defmodule EstimateWeb.EstimatorLive.RowsTest do
   import Estimate.{AccountsFixtures, PortfolioFixtures, EstimationEngineFixtures}
 
   alias Estimate.EstimationEngine
+  alias Estimate.EstimationEngine.Calculator
   alias EstimateWeb.EstimatorLive.Rows
 
   @all MapSet.new(["must", "should", "could", "wont"])
@@ -58,7 +59,7 @@ defmodule EstimateWeb.EstimatorLive.RowsTest do
     [_, %Rows.Task{} = all_in_row | _] = Rows.build(ctx.est, view(@all, true))
 
     expected =
-      Decimal.mult(Decimal.new(4), Estimate.EstimationEngine.Calculator.all_in_rate(ctx.role))
+      Decimal.mult(Decimal.new(4), Calculator.all_in_rate(ctx.role))
 
     assert Decimal.equal?(all_in_row.total_cost, expected)
   end

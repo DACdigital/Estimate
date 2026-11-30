@@ -6,8 +6,8 @@ defmodule Estimate.CRM do
   import Ecto.Query
   alias Estimate.Accounts.Currency
   alias Estimate.ChangesetHelpers
-  alias Estimate.Repo
   alias Estimate.CRM.Customer
+  alias Estimate.Repo
   alias Estimate.Search
 
   def list_customers(org_id), do: list_customers(org_id, [])

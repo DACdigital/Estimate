@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.CollaboratorsTab do
+  @moduledoc "Function component for the project collaborators tab."
+
   use EstimateWeb, :html
 
   attr :collaborators, :list, required: true

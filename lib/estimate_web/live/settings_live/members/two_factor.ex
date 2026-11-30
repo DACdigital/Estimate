@@ -2,6 +2,7 @@ defmodule EstimateWeb.SettingsLive.Members.TwoFactor do
   @moduledoc "Event handlers for admin-initiated 2FA disable on a member."
   use EstimateWeb, :live_handlers
 
+  alias Estimate.Accounts.Totp
   alias Estimate.Organizations
 
   def confirm_disable_2fa(socket, %{"id" => user_id}) do
@@ -23,7 +24,7 @@ defmodule EstimateWeb.SettingsLive.Members.TwoFactor do
       user = socket.assigns.disabling_2fa_user
 
       if user do
-        case Estimate.Accounts.Totp.disable_totp(user) do
+        case Totp.disable_totp(user) do
           {:ok, _} ->
             members = Organizations.list_organization_members(socket.assigns.org_id)
 

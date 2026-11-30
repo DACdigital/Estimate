@@ -1,4 +1,6 @@
 defmodule Estimate.EstimationEngine.TaskEstimate do
+  @moduledoc "Ecto schema for the hours one estimation role spends on one task."
+
   use Estimate.Schema
   import Ecto.Changeset
 

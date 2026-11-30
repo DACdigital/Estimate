@@ -37,12 +37,12 @@ defmodule Estimate.OrganizationsCurrenciesTest do
   describe "delete_currency/1" do
     test "deleting a currency used by an estimation returns a changeset error, not a crash" do
       %{user: owner, organization: org} = user_with_organization_fixture()
-      [_main, eur | _] = Estimate.Organizations.Currencies.list_currencies(org.id)
+      [_main, eur | _] = Currencies.list_currencies(org.id)
       project = project_fixture(nil, owner)
       _est = estimation_fixture(project, %{"currency_id" => eur.id})
 
       assert {:error, %Ecto.Changeset{} = cs} =
-               Estimate.Organizations.Currencies.delete_currency(eur)
+               Currencies.delete_currency(eur)
 
       assert %{id: ["is used by estimations"]} = errors_on(cs)
       assert Repo.get(Estimate.Accounts.Currency, eur.id)

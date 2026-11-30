@@ -1,4 +1,6 @@
 defmodule Estimate.ExchangeRates do
+  @moduledoc "Behaviour and entry point for fetching currency exchange rates from the configured provider."
+
   @callback fetch_rates(base :: String.t(), targets :: [String.t()]) ::
               {:ok, %{String.t() => Decimal.t()}} | {:error, term()}
 

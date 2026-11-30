@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.NewEstimationModal do
+  @moduledoc "Function component for the new-estimation modal (blank, copy, template or JSON import)."
+
   use EstimateWeb, :html
   use EstimateWeb.FormClasses
 

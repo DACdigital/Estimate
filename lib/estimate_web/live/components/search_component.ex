@@ -1,4 +1,6 @@
 defmodule EstimateWeb.Components.SearchComponent do
+  @moduledoc "Live component for the global search box over customers, projects and estimations."
+
   use EstimateWeb, :live_component
 
   alias Estimate.Search

@@ -5,6 +5,7 @@ defmodule Mix.Tasks.Estimate.RotateEncryption do
       mix estimate.rotate_encryption
   """
   use Mix.Task
+  alias Estimate.Encryption.Rotation
 
   @shortdoc "Re-encrypt stored secrets with the current key"
 
@@ -16,7 +17,7 @@ defmodule Mix.Tasks.Estimate.RotateEncryption do
       Mix.shell().info("ENCRYPTION_KEY not configured; nothing to rotate")
     else
       %{users: u, users_failed: uf, organizations: o, organizations_failed: of} =
-        Estimate.Encryption.Rotation.run()
+        Rotation.run()
 
       Mix.shell().info(
         "Rotated #{u} user secret(s) and #{o} organization(s) to key v#{Estimate.Encryption.current_version()}."

@@ -2,8 +2,8 @@ defmodule EstimateWeb.SettingsLive.Members.Roster do
   @moduledoc "Event handlers for member role changes."
   use EstimateWeb, :live_handlers
 
-  alias Estimate.Organizations
   alias Estimate.Accounts.Membership
+  alias Estimate.Organizations
 
   def change_member_role(socket, %{"id" => id, "role" => role}) do
     require_admin(socket, fn ->

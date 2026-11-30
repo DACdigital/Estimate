@@ -1,4 +1,6 @@
 defmodule Estimate.MCP.OAuth.Code do
+  @moduledoc "Ecto schema for a single-use, PKCE-bound OAuth authorization code."
+
   use Estimate.Schema
 
   schema "oauth_codes" do

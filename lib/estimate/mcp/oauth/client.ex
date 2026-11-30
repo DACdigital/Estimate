@@ -1,4 +1,6 @@
 defmodule Estimate.MCP.OAuth.Client do
+  @moduledoc "Ecto schema for an OAuth client registered dynamically by an MCP connector."
+
   use Estimate.Schema
 
   import Ecto.Changeset

@@ -4,13 +4,14 @@ defmodule Estimate.Organizations do
   """
 
   import Ecto.Query
+  alias Estimate.MCP.OAuth
   alias Estimate.Repo
 
   alias Estimate.Accounts.{
-    Organization,
-    Membership,
     Invite,
-    JoinRequest
+    JoinRequest,
+    Membership,
+    Organization
   }
 
   alias Estimate.MCP.APIKey
@@ -187,7 +188,7 @@ defmodule Estimate.Organizations do
     Repo.ensure_org_context(fn ->
       deadline =
         DateTime.utc_now()
-        |> DateTime.add(org.enforce_2fa_grace_period_days * 86400, :second)
+        |> DateTime.add(org.enforce_2fa_grace_period_days * 86_400, :second)
         |> DateTime.truncate(:second)
 
       from(m in Membership,
@@ -214,7 +215,7 @@ defmodule Estimate.Organizations do
     if org.enforce_2fa do
       deadline =
         DateTime.utc_now()
-        |> DateTime.add(org.enforce_2fa_grace_period_days * 86400, :second)
+        |> DateTime.add(org.enforce_2fa_grace_period_days * 86_400, :second)
         |> DateTime.truncate(:second)
 
       membership
@@ -457,7 +458,7 @@ defmodule Estimate.Organizations do
               )
             )
 
-            Estimate.MCP.OAuth.revoke_for_membership(removed_user_id, org_id)
+            OAuth.revoke_for_membership(removed_user_id, org_id)
           end)
 
           {:ok, :revoked}

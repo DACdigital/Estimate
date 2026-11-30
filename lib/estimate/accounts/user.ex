@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.User do
+  @moduledoc "Ecto schema for a user account with its password, TOTP two-factor and profile fields, and the changesets that write them."
+
   use Estimate.Schema
   import Ecto.Changeset
 

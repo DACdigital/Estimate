@@ -3,8 +3,8 @@ defmodule Estimate.EncryptionTest do
 
   import ExUnit.CaptureLog
   import Estimate.AccountsFixtures
-  alias Estimate.{Encryption, Organizations, Repo}
   alias Estimate.Accounts.Totp
+  alias Estimate.{Encryption, Organizations, Repo}
 
   @v2 Base.encode64(:crypto.strong_rand_bytes(32))
 

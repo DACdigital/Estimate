@@ -1,4 +1,6 @@
 defmodule Estimate.Templates do
+  @moduledoc "Context for organization estimation templates and their epics and tasks."
+
   import Ecto.Query
   alias Estimate.Repo
 

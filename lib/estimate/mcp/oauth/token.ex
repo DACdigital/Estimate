@@ -1,4 +1,6 @@
 defmodule Estimate.MCP.OAuth.Token do
+  @moduledoc "Ecto schema for an OAuth access/refresh token pair, grouped in a rotation family."
+
   use Estimate.Schema
 
   schema "oauth_tokens" do

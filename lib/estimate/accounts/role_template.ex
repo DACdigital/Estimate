@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.RoleTemplate do
+  @moduledoc "Ecto schema for an organization role template (name, overheads, risk buffer) used to seed estimation roles, plus the built-in defaults."
+
   use Estimate.Schema
   import Ecto.Changeset
 

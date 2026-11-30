@@ -27,8 +27,8 @@ defmodule Mix.Tasks.Search.Reindex do
   end
 
   defp reindex_all_orgs do
-    alias Estimate.Repo
     alias Estimate.Accounts.Organization
+    alias Estimate.Repo
 
     orgs = Repo.all(Organization)
     total = length(orgs)

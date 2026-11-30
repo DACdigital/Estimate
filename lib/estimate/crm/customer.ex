@@ -1,4 +1,6 @@
 defmodule Estimate.CRM.Customer do
+  @moduledoc "Ecto schema for a customer of an organization, with its key, country, website and default currency."
+
   use Estimate.Schema
   import Ecto.Changeset
 

@@ -1,10 +1,10 @@
 defmodule EstimateWeb.ProjectLive.Index do
   use EstimateWeb, :live_view
 
-  alias Estimate.Portfolio
-  alias Estimate.Portfolio.Project
   alias Estimate.CRM
   alias Estimate.Organizations.Currencies
+  alias Estimate.Portfolio
+  alias Estimate.Portfolio.Project
 
   @impl true
   def render(assigns) do

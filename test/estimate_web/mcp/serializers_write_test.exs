@@ -2,10 +2,11 @@ defmodule EstimateWeb.MCP.SerializersWriteTest do
   use Estimate.DataCase, async: false
 
   import Estimate.AccountsFixtures
+  alias Estimate.CRM.Customer
   alias EstimateWeb.MCP.{Serializers, Write}
 
   test "changeset_errors renders readable messages" do
-    cs = Estimate.CRM.Customer.changeset(%Estimate.CRM.Customer{}, %{"name" => ""})
+    cs = Customer.changeset(%Customer{}, %{"name" => ""})
     msg = Serializers.changeset_errors(cs)
     assert msg =~ "key:"
     assert msg =~ "name:"

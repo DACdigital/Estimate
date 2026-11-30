@@ -2,6 +2,7 @@ defmodule Estimate.MCPFixtures do
   @moduledoc "Fixtures for MCP API keys and anubis frames."
 
   alias Anubis.Server.Frame
+  alias Estimate.MCP.OAuth.Scopes
 
   @doc "Enables MCP on the org and generates a key. Returns {plaintext, %APIKey{}, updated_org}."
   def mcp_api_key_fixture(user, organization) do
@@ -19,7 +20,7 @@ defmodule Estimate.MCPFixtures do
   end
 
   @doc "A frame shaped like anubis builds after successful authorization. Defaults to full scope (API-key parity)."
-  def mcp_frame(user, organization, role \\ "owner", scope \\ Estimate.MCP.OAuth.Scopes.full()) do
+  def mcp_frame(user, organization, role \\ "owner", scope \\ Scopes.full()) do
     %Frame{
       context: %Anubis.Server.Context{
         auth: %{

@@ -1,4 +1,6 @@
 defmodule Estimate.Portfolio.ProjectRole do
+  @moduledoc "Ecto schema for a role defined at project level with its rate, overheads and risk buffer."
+
   use Estimate.Schema
   import Ecto.Changeset
 

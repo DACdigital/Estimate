@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.UserToken do
+  @moduledoc "Ecto schema and query builders for hashed session and email-confirmation/reset/change tokens."
+
   use Estimate.Schema
   import Ecto.Query
 

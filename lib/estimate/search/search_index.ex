@@ -1,4 +1,6 @@
 defmodule Estimate.Search.SearchIndex do
+  @moduledoc "Ecto schema for the full-text search index row of a customer, project or estimation."
+
   use Estimate.Schema
   import Ecto.Changeset
 

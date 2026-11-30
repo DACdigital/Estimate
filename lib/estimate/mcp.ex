@@ -11,6 +11,7 @@ defmodule Estimate.MCP do
 
   alias Estimate.Accounts.{Membership, Organization}
   alias Estimate.MCP.APIKey
+  alias Estimate.MCP.OAuth
   alias Estimate.Repo
 
   @prefix "est_"
@@ -56,7 +57,7 @@ defmodule Estimate.MCP do
   Single bearer-credential entry point for the MCP endpoint:
   OAuth access tokens (`est_at_`) and personal API keys (`est_`).
   """
-  def verify_bearer("est_at_" <> _ = token), do: Estimate.MCP.OAuth.verify_access_token(token)
+  def verify_bearer("est_at_" <> _ = token), do: OAuth.verify_access_token(token)
   def verify_bearer(@prefix <> _ = key), do: verify_api_key(key)
   def verify_bearer(_), do: {:error, :invalid_key}
 
@@ -91,7 +92,7 @@ defmodule Estimate.MCP do
       user_id: key.user_id,
       organization_id: key.organization_id,
       role: role,
-      scope: Estimate.MCP.OAuth.Scopes.full()
+      scope: OAuth.Scopes.full()
     }
   end
 

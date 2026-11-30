@@ -1,6 +1,7 @@
 defmodule EstimateWeb.SettingsLive.Index do
   use EstimateWeb, :live_view
 
+  alias Estimate.Accounts.User
   alias Estimate.Organizations
 
   @impl true
@@ -171,7 +172,7 @@ defmodule EstimateWeb.SettingsLive.Index do
     members_without_2fa =
       if is_admin do
         Organizations.list_organization_members(socket.assigns.org_id)
-        |> Enum.count(fn m -> !Estimate.Accounts.User.totp_enabled?(m.user) end)
+        |> Enum.count(fn m -> !User.totp_enabled?(m.user) end)
       else
         0
       end
@@ -235,7 +236,7 @@ defmodule EstimateWeb.SettingsLive.Index do
         {:ok, org} ->
           members_without_2fa =
             Organizations.list_organization_members(socket.assigns.org_id)
-            |> Enum.count(fn m -> !Estimate.Accounts.User.totp_enabled?(m.user) end)
+            |> Enum.count(fn m -> !User.totp_enabled?(m.user) end)
 
           {:noreply,
            socket

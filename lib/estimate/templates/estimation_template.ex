@@ -1,4 +1,6 @@
 defmodule Estimate.Templates.EstimationTemplate do
+  @moduledoc "Ecto schema for a reusable estimation template owned by an organization."
+
   use Estimate.Schema
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers

@@ -4,8 +4,8 @@ defmodule EstimateWeb.EstimatorLive.TasksTest do
   import Phoenix.LiveViewTest
   import EstimateWeb.EstimatorLiveHelpers
 
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.Task
+  alias Estimate.Repo
 
   setup :setup_estimator
 

@@ -2,8 +2,8 @@ defmodule Estimate.EstimationEngine.Roles do
   @moduledoc false
 
   import Ecto.Query
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.EstimationRole
+  alias Estimate.Repo
 
   alias Estimate.EstimationEngine.Helpers
 

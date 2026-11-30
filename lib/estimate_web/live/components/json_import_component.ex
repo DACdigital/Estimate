@@ -1,4 +1,6 @@
 defmodule EstimateWeb.Components.JsonImportComponent do
+  @moduledoc "Function component for the JSON import panel (paste or upload, validate, download schema)."
+
   use Phoenix.Component
   import EstimateWeb.CoreComponents
 

@@ -2,6 +2,7 @@ defmodule Estimate.MCP.OAuth.JanitorTest do
   use Estimate.DataCase, async: false
 
   import Estimate.AccountsFixtures
+  alias Ecto.Adapters.SQL.Sandbox
   alias Estimate.MCP.OAuth
   alias Estimate.MCP.OAuth.{Client, Code, Janitor, Token}
   alias Estimate.Organizations
@@ -191,7 +192,7 @@ defmodule Estimate.MCP.OAuth.JanitorTest do
          name: :janitor_under_test
        ]})
 
-    Ecto.Adapters.SQL.Sandbox.allow(Repo, self(), pid)
+    Sandbox.allow(Repo, self(), pid)
 
     ExUnit.CaptureLog.capture_log(fn ->
       send(pid, :run)

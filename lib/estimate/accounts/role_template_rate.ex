@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.RoleTemplateRate do
+  @moduledoc "Ecto schema for the hourly rate of a role template in one currency."
+
   use Estimate.Schema
   import Ecto.Changeset
 

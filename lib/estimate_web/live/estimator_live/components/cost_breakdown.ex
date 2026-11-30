@@ -1,4 +1,6 @@
 defmodule EstimateWeb.EstimatorLive.Components.CostBreakdown do
+  @moduledoc "Function component for the estimator cost breakdown panel."
+
   use EstimateWeb, :html
 
   import EstimateWeb.EstimatorLive.Helpers

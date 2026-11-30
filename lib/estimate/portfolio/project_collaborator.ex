@@ -1,4 +1,6 @@
 defmodule Estimate.Portfolio.ProjectCollaborator do
+  @moduledoc "Ecto schema granting a user an owner, editor or viewer role on a project."
+
   use Estimate.Schema
   import Ecto.Changeset
 

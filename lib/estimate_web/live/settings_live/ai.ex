@@ -1,6 +1,8 @@
 defmodule EstimateWeb.SettingsLive.Ai do
   use EstimateWeb, :live_view
 
+  alias Estimate.Accounts.Organization
+  alias Estimate.AI.OpenRouter
   alias Estimate.Organizations
 
   @impl true
@@ -153,7 +155,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
        |> put_flash(:error, "Not authorized")
        |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
     else
-      ai_changeset = Estimate.Accounts.Organization.ai_settings_changeset(org, %{})
+      ai_changeset = Organization.ai_settings_changeset(org, %{})
 
       {:ok,
        socket
@@ -172,7 +174,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
 
   @impl true
   def handle_event("search_models", %{"value" => query}, socket) do
-    case Estimate.AI.OpenRouter.search_models(query) do
+    case OpenRouter.search_models(query) do
       {:ok, results} ->
         {:noreply,
          socket
@@ -196,7 +198,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
   def handle_event("open_model_dropdown", _, socket) do
     query = socket.assigns.model_query
 
-    case Estimate.AI.OpenRouter.search_models(if(query == "", do: " ", else: query)) do
+    case OpenRouter.search_models(if(query == "", do: " ", else: query)) do
       {:ok, results} ->
         {:noreply,
          socket
@@ -225,7 +227,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
 
       case Organizations.update_ai_settings(socket.assigns.current_organization, ai_params) do
         {:ok, org} ->
-          ai_changeset = Estimate.Accounts.Organization.ai_settings_changeset(org, %{})
+          ai_changeset = Organization.ai_settings_changeset(org, %{})
 
           {:noreply,
            socket
@@ -248,7 +250,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
       assign_async(socket, :ai_balance, fn ->
         api_key = Organizations.get_decrypted_api_key(org)
 
-        case Estimate.AI.OpenRouter.get_key_info(api_key) do
+        case OpenRouter.get_key_info(api_key) do
           {:ok, info} -> {:ok, %{ai_balance: info}}
           {:error, _} -> {:ok, %{ai_balance: :invalid}}
         end

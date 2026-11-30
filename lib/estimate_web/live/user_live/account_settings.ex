@@ -2,7 +2,7 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   use EstimateWeb, :live_view
 
   alias Estimate.Accounts
-  alias Estimate.Accounts.{User, Totp}
+  alias Estimate.Accounts.{Totp, User}
   alias Estimate.MCP.OAuth
 
   @impl true

@@ -2,8 +2,8 @@ defmodule Estimate.EstimationEngine.Tasks do
   @moduledoc false
 
   import Ecto.Query
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.{Epic, Task, TaskEstimate}
+  alias Estimate.Repo
 
   def create_task(attrs) do
     Repo.ensure_org_context(fn ->

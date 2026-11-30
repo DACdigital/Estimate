@@ -5,6 +5,7 @@ defmodule Estimate.MCP.VerifyBearerTest do
   import Estimate.MCPFixtures
 
   alias Estimate.MCP
+  alias Estimate.MCP.KeyValidator
   alias Estimate.MCP.OAuth
 
   setup do
@@ -73,7 +74,7 @@ defmodule Estimate.MCP.VerifyBearerTest do
         resource: "http://localhost:4000/mcp"
       })
 
-    assert {:ok, claims} = Estimate.MCP.KeyValidator.validate_token(at, %{resource: "urn:r"})
+    assert {:ok, claims} = KeyValidator.validate_token(at, %{resource: "urn:r"})
     assert claims["sub"] == user.id
     assert claims["org_id"] == org.id
     assert claims["aud"] == "urn:r"

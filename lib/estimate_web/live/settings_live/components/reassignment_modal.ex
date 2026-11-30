@@ -1,4 +1,6 @@
 defmodule EstimateWeb.SettingsLive.Components.ReassignmentModal do
+  @moduledoc "Function component for the modal that reassigns sole-owned projects when a member is removed."
+
   use EstimateWeb, :html
 
   attr :removing_member, :map, required: true

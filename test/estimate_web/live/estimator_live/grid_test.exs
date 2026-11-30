@@ -5,8 +5,9 @@ defmodule EstimateWeb.EstimatorLive.GridTest do
   import EstimateWeb.EstimatorLiveHelpers
   import Ecto.Query, only: [from: 2]
 
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.Task
+  alias Estimate.Repo
+  alias EstimateWeb.EstimatorLive.Helpers
 
   setup :setup_estimator
 
@@ -43,7 +44,7 @@ defmodule EstimateWeb.EstimatorLive.GridTest do
     totals = assigns(ctx.lv).totals
     assert Decimal.equal?(totals.total_hours, Decimal.new(3))
     assert Decimal.equal?(totals.role_hours[ctx.role.id], Decimal.new(3))
-    assert render(ctx.lv) =~ EstimateWeb.EstimatorLive.Helpers.format_hours(Decimal.new(3))
+    assert render(ctx.lv) =~ Helpers.format_hours(Decimal.new(3))
   end
 
   test "deleting the last epic shows the empty state", ctx do

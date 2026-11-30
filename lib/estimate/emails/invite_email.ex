@@ -1,4 +1,6 @@
 defmodule Estimate.Emails.InviteEmail do
+  @moduledoc "Builds the organization invite email and the SMTP test email."
+
   import Swoosh.Email
 
   def invite_email(org, invite, inviter_name) do

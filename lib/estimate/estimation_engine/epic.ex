@@ -1,4 +1,6 @@
 defmodule Estimate.EstimationEngine.Epic do
+  @moduledoc "Ecto schema for an epic, an ordered group of tasks within an estimation."
+
   use Estimate.Schema
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers

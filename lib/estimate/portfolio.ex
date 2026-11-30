@@ -4,13 +4,13 @@ defmodule Estimate.Portfolio do
   """
 
   import Ecto.Query
-  alias Estimate.Repo
-  alias Estimate.Portfolio.{Project, ProjectCollaborator, ProjectRole}
   alias Estimate.Accounts
   alias Estimate.Accounts.Currency
   alias Estimate.ChangesetHelpers
   alias Estimate.CRM
   alias Estimate.CRM.Customer
+  alias Estimate.Portfolio.{Project, ProjectCollaborator, ProjectRole}
+  alias Estimate.Repo
   alias Estimate.Search
 
   @dialyzer :no_opaque

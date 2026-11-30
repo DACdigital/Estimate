@@ -1,4 +1,6 @@
 defmodule EstimateWeb.EstimatorLive.Components.EstimatorModals do
+  @moduledoc "Function components for the estimator modals (epic, task, settings, deletes, save as template)."
+
   use EstimateWeb, :html
   use EstimateWeb.FormClasses
 

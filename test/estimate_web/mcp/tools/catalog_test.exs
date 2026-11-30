@@ -7,6 +7,7 @@ defmodule EstimateWeb.MCP.Tools.CatalogTest do
   import Estimate.MCPTestHelpers
 
   alias Anubis.Server.Response
+  alias Estimate.Organizations.Currencies
   alias Estimate.Templates
 
   alias EstimateWeb.MCP.Tools.{
@@ -83,7 +84,7 @@ defmodule EstimateWeb.MCP.Tools.CatalogTest do
     # Add a second, non-main currency and check both it and the seeded
     # main currency serialize correctly.
     {:ok, _} =
-      Estimate.Organizations.Currencies.create_currency(org.id, %{
+      Currencies.create_currency(org.id, %{
         "code" => "CHF",
         "name" => "Swiss Franc",
         "symbol" => "CHF",

@@ -1,4 +1,6 @@
 defmodule Estimate.EstimationEngine.Estimation do
+  @moduledoc "Ecto schema for an estimation of a project, with current-flag and soft-delete changesets."
+
   use Estimate.Schema
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers

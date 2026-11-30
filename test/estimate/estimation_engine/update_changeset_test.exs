@@ -3,7 +3,7 @@ defmodule Estimate.EstimationEngine.UpdateChangesetTest do
 
   import Estimate.{AccountsFixtures, PortfolioFixtures, EstimationEngineFixtures}
   alias Estimate.EstimationEngine
-  alias Estimate.EstimationEngine.{Epic, Task, Estimation, EstimationRole, TaskEstimate}
+  alias Estimate.EstimationEngine.{Epic, Estimation, EstimationRole, Task, TaskEstimate}
 
   setup do
     %{user: owner, organization: org} = user_with_organization_fixture()

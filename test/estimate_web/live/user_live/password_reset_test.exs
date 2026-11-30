@@ -3,6 +3,7 @@ defmodule EstimateWeb.UserLive.PasswordResetTest do
 
   import Phoenix.LiveViewTest
   import Estimate.AccountsFixtures
+  alias Phoenix.LiveView.Utils
 
   # Redirects issued from a connected LiveView process (i.e. via handle_event,
   # as opposed to a redirect raised during disconnected mount) sign the flash
@@ -10,7 +11,7 @@ defmodule EstimateWeb.UserLive.PasswordResetTest do
   # Phoenix.LiveView.Channel's `copy_flash/3` -> `Utils.sign_flash/2`).
   # Decode it here so we can assert on the actual message content.
   defp decode_flash(flash) when is_binary(flash),
-    do: Phoenix.LiveView.Utils.verify_flash(EstimateWeb.Endpoint, flash)
+    do: Utils.verify_flash(EstimateWeb.Endpoint, flash)
 
   describe "forgot password (enumeration safety)" do
     test "existing email: generic info flash + redirect to /", %{conn: conn} do

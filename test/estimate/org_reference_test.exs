@@ -2,7 +2,7 @@ defmodule Estimate.OrgReferenceTest do
   use Estimate.DataCase, async: true
 
   import Estimate.{AccountsFixtures, PortfolioFixtures, CRMFixtures, EstimationEngineFixtures}
-  alias Estimate.{Portfolio, CRM, EstimationEngine}
+  alias Estimate.{CRM, EstimationEngine, Portfolio}
   alias Estimate.Organizations.Currencies
 
   setup do

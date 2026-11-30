@@ -3,8 +3,9 @@ defmodule Estimate.EncryptionRotationTest do
 
   import ExUnit.CaptureLog
   import Estimate.AccountsFixtures
-  alias Estimate.{Encryption, Organizations, Repo}
+  alias Estimate.Accounts.Totp
   alias Estimate.Accounts.User
+  alias Estimate.{Encryption, Organizations, Repo}
   alias Estimate.Encryption.Rotation
 
   @v2 Base.encode64(:crypto.strong_rand_bytes(32))
@@ -43,7 +44,7 @@ defmodule Estimate.EncryptionRotationTest do
     assert Repo.reload!(org).smtp_key_version == 2
 
     assert {:ok, ^secret} =
-             Estimate.Accounts.Totp.get_decrypted_secret(Estimate.Accounts.get_user!(user.id))
+             Totp.get_decrypted_secret(Estimate.Accounts.get_user!(user.id))
 
     assert Organizations.get_decrypted_smtp_password(Repo.reload!(org)) == "pw-secret"
 
@@ -75,9 +76,7 @@ defmodule Estimate.EncryptionRotationTest do
     assert Estimate.Accounts.get_user!(bad_user.id).totp_key_version == 1
 
     assert {:ok, ^good_secret} =
-             Estimate.Accounts.Totp.get_decrypted_secret(
-               Estimate.Accounts.get_user!(good_user.id)
-             )
+             Totp.get_decrypted_secret(Estimate.Accounts.get_user!(good_user.id))
   end
 
   describe "version guard" do

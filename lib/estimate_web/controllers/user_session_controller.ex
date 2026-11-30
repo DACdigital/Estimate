@@ -2,7 +2,7 @@ defmodule EstimateWeb.UserSessionController do
   use EstimateWeb, :controller
 
   alias Estimate.Accounts
-  alias Estimate.Accounts.{User, Totp}
+  alias Estimate.Accounts.{Totp, User}
   alias Estimate.RateLimit
   alias EstimateWeb.{ClientIP, UserAuth}
 

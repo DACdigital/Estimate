@@ -5,9 +5,10 @@ defmodule EstimateWeb.EstimatorLive.SyncTest do
   import EstimateWeb.EstimatorLiveHelpers
   import Estimate.EstimationEngineFixtures, only: [task_fixture: 2]
 
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.{Epic, Task, TaskEstimate}
+  alias Estimate.Repo
   alias EstimateWeb.EstimatorLive.Grid
+  alias EstimateWeb.EstimatorLive.Helpers
 
   setup :setup_estimator
 
@@ -87,7 +88,7 @@ defmodule EstimateWeb.EstimatorLive.SyncTest do
     send(ctx.lv.pid, {:estimate_updated, estimate})
     html = render(ctx.lv)
 
-    nine = EstimateWeb.EstimatorLive.Helpers.format_hours(Decimal.new(9))
+    nine = Helpers.format_hours(Decimal.new(9))
     assert html =~ nine
     assert Decimal.equal?(assigns(ctx.lv).totals.role_hours[ctx.role.id], Decimal.new(9))
     assert reloads() == 0
@@ -166,7 +167,7 @@ defmodule EstimateWeb.EstimatorLive.SyncTest do
       "value" => "5"
     })
 
-    assert render(ctx.lv) =~ EstimateWeb.EstimatorLive.Helpers.format_hours(Decimal.new(5))
+    assert render(ctx.lv) =~ Helpers.format_hours(Decimal.new(5))
     assert reloads() == 0
 
     render_click(ctx.lv, "edit_rate", %{"role-id" => ctx.role.id})

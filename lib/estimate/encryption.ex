@@ -13,6 +13,7 @@ defmodule Estimate.Encryption do
   """
 
   require Logger
+  alias Plug.Crypto.KeyGenerator
 
   @aad "estimate-encryption"
   @term {__MODULE__, :ring}
@@ -22,7 +23,7 @@ defmodule Estimate.Encryption do
     v1 =
       Application.fetch_env!(:estimate, EstimateWeb.Endpoint)
       |> Keyword.fetch!(:secret_key_base)
-      |> Plug.Crypto.KeyGenerator.generate("estimate-encryption-v1", length: 32)
+      |> KeyGenerator.generate("estimate-encryption-v1", length: 32)
 
     ring =
       case Application.get_env(:estimate, __MODULE__, [])[:key] do

@@ -1,9 +1,9 @@
 defmodule Estimate.EstimationEngine.Copy do
   @moduledoc false
 
-  alias Estimate.Repo
-  alias Estimate.EstimationEngine.{Estimation, EstimationRole, Epic, Task, TaskEstimate}
+  alias Estimate.EstimationEngine.{Epic, Estimation, EstimationRole, Task, TaskEstimate}
   alias Estimate.EstimationEngine.Estimations
+  alias Estimate.Repo
 
   @dialyzer :no_opaque
 

@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.Currency do
+  @moduledoc "Ecto schema for an organization currency with its exchange rate and display symbol; one per organization is the main currency."
+
   use Estimate.Schema
   import Ecto.Changeset
 

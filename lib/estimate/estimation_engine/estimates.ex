@@ -2,8 +2,8 @@ defmodule Estimate.EstimationEngine.Estimates do
   @moduledoc false
 
   import Ecto.Query
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.{Epic, Task, TaskEstimate}
+  alias Estimate.Repo
 
   def upsert_task_estimate(task_id, role_id, attrs, estimation_id \\ nil) do
     Repo.ensure_org_context(fn ->

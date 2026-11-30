@@ -1,6 +1,8 @@
 defmodule EstimateWeb.SettingsLive.Email do
   use EstimateWeb, :live_view
 
+  alias Estimate.Accounts.Organization
+  alias Estimate.Emails.InviteEmail
   alias Estimate.Organizations
 
   @impl true
@@ -142,7 +144,7 @@ defmodule EstimateWeb.SettingsLive.Email do
        |> put_flash(:error, "Not authorized")
        |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
     else
-      email_changeset = Estimate.Accounts.Organization.smtp_settings_changeset(org, %{})
+      email_changeset = Organization.smtp_settings_changeset(org, %{})
 
       {:ok,
        socket
@@ -168,7 +170,7 @@ defmodule EstimateWeb.SettingsLive.Email do
 
       case Organizations.update_smtp_settings(socket.assigns.current_organization, email_params) do
         {:ok, org} ->
-          email_changeset = Estimate.Accounts.Organization.smtp_settings_changeset(org, %{})
+          email_changeset = Organization.smtp_settings_changeset(org, %{})
 
           {:noreply,
            socket
@@ -189,7 +191,7 @@ defmodule EstimateWeb.SettingsLive.Email do
       org = socket.assigns.current_organization
 
       email =
-        Estimate.Emails.InviteEmail.test_email(org, socket.assigns.current_user.email)
+        InviteEmail.test_email(org, socket.assigns.current_user.email)
 
       case Estimate.Mailer.deliver_with_org_smtp(email, org) do
         {:ok, _} ->

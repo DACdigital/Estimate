@@ -1,4 +1,6 @@
 defmodule EstimateWeb.SettingsLive.Components.MemberComponents do
+  @moduledoc "Function components for the members settings tabs (members, invitations, join requests, invite cards)."
+
   use EstimateWeb, :html
 
   alias EstimateWeb.Format

@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
+  @moduledoc "Function component for the project overview tab."
+
   use EstimateWeb, :html
 
   import EstimateWeb.ProjectLive.Components.EstimationDashboard

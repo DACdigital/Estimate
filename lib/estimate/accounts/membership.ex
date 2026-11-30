@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.Membership do
+  @moduledoc "Ecto schema linking a user to an organization with a role (owner, admin, member) and the 2FA enforcement deadline."
+
   use Estimate.Schema
   import Ecto.Changeset
 

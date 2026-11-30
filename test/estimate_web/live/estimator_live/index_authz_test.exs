@@ -4,8 +4,8 @@ defmodule EstimateWeb.EstimatorLive.IndexAuthzTest do
   import Phoenix.LiveViewTest
   import Estimate.{AccountsFixtures, PortfolioFixtures, EstimationEngineFixtures}
 
-  alias Estimate.{Portfolio, Repo}
   alias Estimate.EstimationEngine.{Epic, Task}
+  alias Estimate.{Portfolio, Repo}
 
   defp assigns(lv), do: :sys.get_state(lv.pid).socket.assigns
 

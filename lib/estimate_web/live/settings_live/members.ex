@@ -2,7 +2,7 @@ defmodule EstimateWeb.SettingsLive.Members do
   use EstimateWeb, :live_view
 
   alias Estimate.Organizations
-  alias EstimateWeb.SettingsLive.Members.{Invites, JoinRequests, TwoFactor, Roster, Removal}
+  alias EstimateWeb.SettingsLive.Members.{Invites, JoinRequests, Removal, Roster, TwoFactor}
   import EstimateWeb.SettingsLive.Components.MemberComponents
   import EstimateWeb.SettingsLive.Components.ReassignmentModal
 

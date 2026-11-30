@@ -2,8 +2,9 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
   @moduledoc "Event handlers for the members invitations panel (email/code/links/cancel)."
   use EstimateWeb, :live_handlers
 
-  alias Estimate.Organizations
   alias Estimate.Accounts.Membership
+  alias Estimate.Emails.InviteEmail
+  alias Estimate.Organizations
 
   def send_invite(socket, %{"invite" => params}) do
     require_admin(socket, fn ->
@@ -21,7 +22,7 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
             flash =
               if Organizations.smtp_configured?(org) do
                 email =
-                  Estimate.Emails.InviteEmail.invite_email(org, invite, user.name || user.email)
+                  InviteEmail.invite_email(org, invite, user.name || user.email)
 
                 case Estimate.Mailer.deliver_with_org_smtp(email, org) do
                   {:ok, _} ->

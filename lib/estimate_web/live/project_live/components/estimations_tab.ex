@@ -1,4 +1,6 @@
 defmodule EstimateWeb.ProjectLive.Components.EstimationsTab do
+  @moduledoc "Function component for the project estimations tab."
+
   use EstimateWeb, :html
 
   attr :estimations, :list, required: true

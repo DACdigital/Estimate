@@ -1,4 +1,6 @@
 defmodule Estimate.Portfolio.Project do
+  @moduledoc "Ecto schema for a project of a customer, with its key, status and descriptions."
+
   use Estimate.Schema
   import Ecto.Changeset
 

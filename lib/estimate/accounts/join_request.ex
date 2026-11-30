@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.JoinRequest do
+  @moduledoc "Ecto schema for a user request to join an organization, with its pending/approved/rejected review status."
+
   use Estimate.Schema
   import Ecto.Changeset
 

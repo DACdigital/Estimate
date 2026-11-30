@@ -6,8 +6,8 @@ defmodule EstimateWeb.EstimatorLive.RealtimeTest do
   import Ecto.Query, only: [from: 2]
 
   alias Estimate.EstimationEngine
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.Task
+  alias Estimate.Repo
 
   setup :setup_estimator
 

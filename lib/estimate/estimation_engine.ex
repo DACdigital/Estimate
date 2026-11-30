@@ -12,14 +12,14 @@ defmodule Estimate.EstimationEngine do
   alias Estimate.Repo
 
   alias Estimate.EstimationEngine.{
+    Copy,
+    Epics,
+    Estimates,
     Estimation,
     Estimations,
-    Roles,
-    Epics,
-    Tasks,
-    Estimates,
     Import,
-    Copy
+    Roles,
+    Tasks
   }
 
   alias Estimate.Search

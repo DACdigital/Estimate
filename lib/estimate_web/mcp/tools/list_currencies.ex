@@ -3,6 +3,7 @@ defmodule EstimateWeb.MCP.Tools.ListCurrencies do
 
   use Anubis.Server.Component, type: :tool
 
+  alias Estimate.Organizations.Currencies
   alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
@@ -13,7 +14,7 @@ defmodule EstimateWeb.MCP.Tools.ListCurrencies do
     Read.list(frame, fn %{org_id: org_id} ->
       currencies =
         org_id
-        |> Estimate.Organizations.Currencies.list_currencies()
+        |> Currencies.list_currencies()
         |> Enum.map(&Serializers.currency/1)
 
       %{currencies: currencies}

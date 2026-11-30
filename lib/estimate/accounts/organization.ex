@@ -1,4 +1,6 @@
 defmodule Estimate.Accounts.Organization do
+  @moduledoc "Ecto schema for an organization (tenant) and its OpenRouter, SMTP, 2FA-enforcement and MCP settings, with the changesets that write them."
+
   use Estimate.Schema
   import Ecto.Changeset
 
@@ -67,7 +69,7 @@ defmodule Estimate.Accounts.Organization do
       :smtp_from_email
     ])
     |> validate_format(:smtp_from_email, ~r/^[^\s]+@[^\s]+$/, message: "must be a valid email")
-    |> validate_number(:smtp_port, greater_than: 0, less_than_or_equal_to: 65535)
+    |> validate_number(:smtp_port, greater_than: 0, less_than_or_equal_to: 65_535)
     |> encrypt_smtp_password()
   end
 

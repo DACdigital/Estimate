@@ -1,4 +1,6 @@
 defmodule Estimate.Templates.EstimationTemplateTask do
+  @moduledoc "Ecto schema for a task within a template epic, with its MoSCoW priority."
+
   use Estimate.Schema
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers

@@ -1,4 +1,6 @@
 defmodule Estimate.MCP.APIKey do
+  @moduledoc "Ecto schema for a hashed personal MCP API key bound to one user and organization."
+
   use Estimate.Schema
 
   import Ecto.Changeset

@@ -1,4 +1,6 @@
 defmodule EstimateWeb.EstimatorLive.Components.EstimateCell do
+  @moduledoc "Function components for the editable hours cell and the rate cell of the estimation grid."
+
   use EstimateWeb, :html
 
   alias Estimate.EstimationEngine.Calculator

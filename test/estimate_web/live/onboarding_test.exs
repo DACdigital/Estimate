@@ -3,6 +3,7 @@ defmodule EstimateWeb.OnboardingTest do
 
   import Phoenix.LiveViewTest
   import Estimate.AccountsFixtures
+  alias EstimateWeb.UserLive.Registration
 
   describe "invite acceptance" do
     test "register-and-accept forces the invite email and joins", %{conn: conn} do
@@ -195,7 +196,7 @@ defmodule EstimateWeb.OnboardingTest do
       }
 
       assert {:noreply, new_socket} =
-               EstimateWeb.UserLive.Registration.handle_event("save", params, socket)
+               Registration.handle_event("save", params, socket)
 
       assert new_socket.assigns.trigger_submit
       assert %Phoenix.HTML.Form{} = new_socket.assigns.form

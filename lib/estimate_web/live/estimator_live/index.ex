@@ -2,8 +2,8 @@ defmodule EstimateWeb.EstimatorLive.Index do
   use EstimateWeb, :live_view
 
   alias Estimate.EstimationEngine
-  alias Estimate.Portfolio
   alias Estimate.Organizations.Currencies
+  alias Estimate.Portfolio
 
   alias EstimateWeb.EstimatorLive.{
     AI,

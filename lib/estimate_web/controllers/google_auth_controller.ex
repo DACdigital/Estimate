@@ -2,6 +2,7 @@ defmodule EstimateWeb.GoogleAuthController do
   use EstimateWeb, :controller
 
   alias Estimate.Accounts
+  alias Estimate.Accounts.User
   alias EstimateWeb.UserAuth
 
   @compile {:no_warn_undefined, Assent.Strategy.Google}
@@ -37,7 +38,7 @@ defmodule EstimateWeb.GoogleAuthController do
 
           case Accounts.find_or_create_oauth_user(%{email: email, name: name}) do
             {:ok, user} ->
-              if Estimate.Accounts.User.totp_enabled?(user) do
+              if User.totp_enabled?(user) do
                 conn
                 |> UserAuth.put_pending_2fa(user)
                 |> redirect(to: ~p"/users/two-factor")

@@ -1,4 +1,6 @@
 defmodule Estimate.ExchangeRates.Frankfurter do
+  @moduledoc "Exchange-rate provider backed by the Frankfurter API."
+
   @behaviour Estimate.ExchangeRates
 
   @base_url "https://api.frankfurter.dev/v1/latest"

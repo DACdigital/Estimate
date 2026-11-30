@@ -5,9 +5,9 @@ defmodule EstimateWeb.MCP.Authz do
   the web app. All functions run inside `Scope.with_scope/2` (RLS context set).
   """
 
-  alias Estimate.{Organizations, Portfolio, EstimationEngine}
-  alias Estimate.MCP.OAuth.Scopes
   alias Estimate.Accounts.Membership
+  alias Estimate.{EstimationEngine, Organizations, Portfolio}
+  alias Estimate.MCP.OAuth.Scopes
   alias Estimate.Portfolio.ProjectCollaborator
 
   def require_write_enabled(%{org_id: org_id}) do

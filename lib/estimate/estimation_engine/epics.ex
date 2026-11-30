@@ -2,8 +2,8 @@ defmodule Estimate.EstimationEngine.Epics do
   @moduledoc false
 
   import Ecto.Query
-  alias Estimate.Repo
   alias Estimate.EstimationEngine.Epic
+  alias Estimate.Repo
 
   alias Estimate.EstimationEngine.Helpers
 
