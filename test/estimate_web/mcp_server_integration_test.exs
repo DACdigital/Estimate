@@ -55,6 +55,32 @@ defmodule EstimateWeb.MCPServerIntegrationTest do
     conn.resp_body
   end
 
+  # Clients (claude.ai, Claude Code) keep sending their old `mcp-session-id`
+  # after a deploy/restart or idle expiry. anubis_mcp 1.9.x re-creates the
+  # session; 1.13+ answers 404. We are held at 1.9.x for this behaviour — if
+  # this test fails after a bump, clients error once after every restart.
+  test "a request with a never-seen mcp-session-id re-creates the session (200, not 404)",
+       %{key: key} do
+    unknown_session = "never-seen-" <> Ecto.UUID.generate()
+
+    conn =
+      post_mcp(
+        %{"jsonrpc" => "2.0", "id" => 7, "method" => "tools/list", "params" => %{}},
+        [{"authorization", "Bearer " <> key}, {"mcp-session-id", unknown_session}]
+      )
+
+    assert conn.status == 200
+
+    tools =
+      conn.resp_body
+      |> String.split("data: ", parts: 2)
+      |> List.last()
+      |> Jason.decode!()
+      |> get_in(["result", "tools"])
+
+    assert is_list(tools) and tools != []
+  end
+
   test "tools/list exposes the 29-tool catalog", %{key: key} do
     session_id = initialize_session(key)
 

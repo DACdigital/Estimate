@@ -73,7 +73,8 @@ defmodule Estimate.MixProject do
       {:assent, "~> 0.3"},
       {:nimble_totp, "~> 1.0"},
       {:eqrcode, "~> 0.2"},
-      {:anubis_mcp, "~> 1.8"},
+      # Held at 1.9.x: 1.13+ answers 404 for an unknown MCP session instead of re-creating it (every client errors once after each deploy). Raise only together with a client-reconnect check (claude.ai, Claude Code) and a protocol 2025-11-25 integration test.
+      {:anubis_mcp, "~> 1.9.0"},
       {:hammer, "~> 7.4"}
     ]
   end
