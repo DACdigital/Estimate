@@ -384,25 +384,35 @@ defmodule Estimate.Portfolio do
 
   def add_collaborator(project_id, user_id, role \\ "viewer") do
     Repo.ensure_org_context(fn ->
-      org_id =
-        from(p in Project, where: p.id == ^project_id, select: p.organization_id) |> Repo.one()
+      # The membership is read FOR SHARE in the same transaction as the insert:
+      # it conflicts with the FOR UPDATE a concurrent removal takes, so either
+      # we see no membership, or the removal waits and then deletes this row.
+      Repo.transaction(fn ->
+        org_id =
+          from(p in Project, where: p.id == ^project_id, select: p.organization_id) |> Repo.one()
 
-      member? =
-        not is_nil(org_id) and
-          Repo.exists?(
-            from(m in Estimate.Accounts.Membership,
-              where: m.user_id == ^user_id and m.organization_id == ^org_id
-            )
-          )
+        if org_id && member_locked_for_share?(org_id, user_id) do
+          attrs = %{project_id: project_id, user_id: user_id, role: role}
 
-      if member? do
-        %ProjectCollaborator{}
-        |> ProjectCollaborator.changeset(%{project_id: project_id, user_id: user_id, role: role})
-        |> Repo.insert()
-      else
-        {:error, :not_a_member}
-      end
+          case %ProjectCollaborator{} |> ProjectCollaborator.changeset(attrs) |> Repo.insert() do
+            {:ok, collaborator} -> collaborator
+            {:error, changeset} -> Repo.rollback(changeset)
+          end
+        else
+          Repo.rollback(:not_a_member)
+        end
+      end)
     end)
+  end
+
+  defp member_locked_for_share?(org_id, user_id) do
+    from(m in Estimate.Accounts.Membership,
+      where: m.user_id == ^user_id and m.organization_id == ^org_id,
+      select: m.id,
+      lock: "FOR SHARE"
+    )
+    |> Repo.all()
+    |> Enum.any?()
   end
 
   @doc """

@@ -92,6 +92,69 @@ defmodule Estimate.Organizations.DeleteMembershipLockTest do
     end
   end
 
+  describe "ownership transfer and add_collaborator lock memberships first" do
+    test "transfer_ownership/3 locks both membership rows (ORDER BY) before the first UPDATE" do
+      %{user: owner, organization: org} = user_with_organization_fixture()
+      member = user_fixture()
+      _ = membership_fixture(member, org, "member")
+
+      statements =
+        capture_sql(fn ->
+          assert {:ok, _} = Organizations.transfer_ownership(org.id, owner.id, member.id)
+        end)
+
+      begin = Enum.find_index(statements, &(&1 =~ ~r/^begin/i))
+
+      lock =
+        Enum.find_index(
+          statements,
+          &(&1 =~ ~s(FROM "memberships") and &1 =~ "ORDER BY" and &1 =~ "FOR UPDATE")
+        )
+
+      update = Enum.find_index(statements, &(&1 =~ ~s(UPDATE "memberships")))
+
+      assert begin && lock && update
+      assert begin < lock and lock < update
+    end
+
+    test "add_collaborator/3 reads the membership FOR SHARE before inserting, in one transaction" do
+      %{user: owner, organization: org} = user_with_organization_fixture()
+      member = user_fixture()
+      _ = membership_fixture(member, org, "member")
+      project = project_fixture(customer_fixture(org), owner)
+
+      statements =
+        capture_sql(fn ->
+          assert {:ok, _} = Estimate.Portfolio.add_collaborator(project.id, member.id, "viewer")
+        end)
+
+      begin = Enum.find_index(statements, &(&1 =~ ~r/^begin/i))
+      commit = Enum.find_index(statements, &(&1 =~ ~r/^commit/i))
+
+      share =
+        Enum.find_index(statements, &(&1 =~ ~s(FROM "memberships") and &1 =~ "FOR SHARE"))
+
+      insert = Enum.find_index(statements, &(&1 =~ ~s(INSERT INTO "project_collaborators")))
+
+      assert begin && share && insert && commit
+      assert begin < share and share < insert and insert < commit
+    end
+
+    test "add_collaborator/3 error shapes are unchanged" do
+      %{user: owner, organization: org} = user_with_organization_fixture()
+      project = project_fixture(customer_fixture(org), owner)
+
+      assert {:error, :not_a_member} =
+               Estimate.Portfolio.add_collaborator(project.id, user_fixture().id, "viewer")
+
+      assert {:error, :not_a_member} =
+               Estimate.Portfolio.add_collaborator(Ecto.UUID.generate(), owner.id, "viewer")
+
+      assert {:error, %Ecto.Changeset{}} =
+               Estimate.Portfolio.add_collaborator(project.id, owner.id, "bogus-role")
+    end
+  end
+
   defp capture_sql(fun) do
     test_pid = self()
     handler_id = {__MODULE__, make_ref()}
