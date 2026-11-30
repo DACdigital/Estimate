@@ -361,17 +361,22 @@ defmodule Estimate.Organizations do
     # its own Repo.transaction + ensure_org_context checkout; nested inside an
     # already-open transaction, Ecto reuses the same connection, so this is safe.
     Repo.transaction(fn ->
-      case get_user_membership(user_id, org_id) do
+      # One ordered query: the leaver's row plus every owner row of the org,
+      # locked before the project owner rows (same order as delete_membership/2).
+      locked =
+        from(m in Membership,
+          where: m.organization_id == ^org_id and (m.user_id == ^user_id or m.role == "owner"),
+          order_by: m.id,
+          lock: "FOR UPDATE"
+        )
+        |> Repo.all()
+
+      case Enum.find(locked, &(&1.user_id == user_id)) do
         nil ->
           Repo.rollback(:not_a_member)
 
         membership ->
-          owners =
-            from(m in Membership,
-              where: m.organization_id == ^org_id and m.role == "owner",
-              lock: "FOR UPDATE"
-            )
-            |> Repo.all()
+          owners = Enum.filter(locked, &(&1.role == "owner"))
 
           # Same locks as Portfolio.remove_collaborator/1, so the sole-project-owner
           # check below cannot race a concurrent owner removal/demotion.
@@ -420,11 +425,22 @@ defmodule Estimate.Organizations do
       multi =
         Ecto.Multi.new()
         |> Ecto.Multi.run(:validate, fn _repo, _ ->
+          # Lock order everywhere: membership rows first, then project owner rows.
+          locked_user_ids =
+            lock_memberships(org_id, [removed_user_id | Map.values(reassignments)])
+
           _locked =
             Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(removed_user_id, org_id)
 
-          with :ok <- validate_reassignments(reassignments, org_id, removed_user_id),
-               do: {:ok, :valid}
+          if MapSet.member?(locked_user_ids, removed_user_id) do
+            member_ids = MapSet.delete(locked_user_ids, removed_user_id)
+
+            with :ok <- validate_reassignments(reassignments, org_id, removed_user_id, member_ids),
+                 do: {:ok, :valid}
+          else
+            # the membership was deleted concurrently
+            {:error, :not_found}
+          end
         end)
 
       multi =
@@ -472,7 +488,7 @@ defmodule Estimate.Organizations do
     end)
   end
 
-  defp validate_reassignments(reassignments, org_id, removed_user_id) do
+  defp validate_reassignments(reassignments, org_id, removed_user_id, member_ids) do
     sole_owned_ids =
       Estimate.Portfolio.list_sole_owned_projects(removed_user_id, org_id)
       |> Enum.map(fn {p, _count} -> p.id end)
@@ -489,8 +505,6 @@ defmodule Estimate.Organizations do
       )
       |> Repo.all()
       |> MapSet.new()
-
-    member_ids = lock_target_memberships(new_owner_ids, org_id)
 
     cond do
       not MapSet.subset?(sole_owned_ids, mapped_ids) ->
@@ -510,14 +524,16 @@ defmodule Estimate.Organizations do
     end
   end
 
-  # FOR UPDATE on the reassignment targets' membership rows (must run inside
-  # the transaction): a target cannot be removed from the org between this
-  # validation and the owner upsert. Returns the ids that are real members.
-  defp lock_target_memberships(user_ids, org_id) do
-    castable = Enum.filter(user_ids, &match?({:ok, _}, Ecto.UUID.cast(&1)))
+  # FOR UPDATE, ordered by id, on the membership rows of `user_ids` (must run
+  # inside the transaction): none of them can be removed from the org until it
+  # ends. Returns the user ids that really are members. Non-UUID ids are
+  # dropped before the query (they are simply not members).
+  defp lock_memberships(org_id, user_ids) do
+    castable = user_ids |> Enum.uniq() |> Enum.filter(&match?({:ok, _}, Ecto.UUID.cast(&1)))
 
     from(m in Membership,
       where: m.organization_id == ^org_id and m.user_id in ^castable,
+      order_by: m.id,
       select: m.user_id,
       lock: "FOR UPDATE"
     )

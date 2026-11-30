@@ -54,6 +54,77 @@ defmodule Estimate.Organizations.DeleteMembershipLockTest do
              Organizations.delete_membership(membership, %{project.id => "not-a-uuid"})
   end
 
+  describe "lock order: memberships before owner rows, both ORDER BY id" do
+    test "delete_membership/2 with a reassignment" do
+      %{user: owner, organization: org} = user_with_organization_fixture()
+      member = user_fixture()
+      membership = membership_fixture(member, org)
+      project = project_fixture(customer_fixture(org), member)
+
+      statements =
+        capture_sql(fn ->
+          assert {:ok, _} = Organizations.delete_membership(membership, %{project.id => owner.id})
+        end)
+
+      assert_lock_order(statements)
+    end
+
+    test "leave_organization/2" do
+      %{organization: org} = user_with_organization_fixture()
+      member = user_fixture()
+      _ = membership_fixture(member, org)
+
+      statements =
+        capture_sql(fn ->
+          assert {:ok, _} = Organizations.leave_organization(member.id, org.id)
+        end)
+
+      assert_lock_order(statements)
+    end
+
+    test "delete_membership/2 on an already-deleted membership returns an error, no raise" do
+      %{organization: org} = user_with_organization_fixture()
+      member = user_fixture()
+      membership = membership_fixture(member, org)
+      Estimate.Repo.delete!(membership)
+
+      assert {:error, :not_found} = Organizations.delete_membership(membership, %{})
+    end
+  end
+
+  defp capture_sql(fun) do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:estimate, :repo, :query],
+      fn _event, _measurements, %{query: sql}, _config -> send(test_pid, {:sql, sql}) end,
+      nil
+    )
+
+    try do
+      fun.()
+    after
+      :telemetry.detach(handler_id)
+    end
+
+    drain_sql([])
+  end
+
+  defp assert_lock_order(statements) do
+    locks = fn table ->
+      Enum.find_index(statements, &(&1 =~ ~s(FROM "#{table}") and &1 =~ "FOR UPDATE"))
+    end
+
+    m = locks.("memberships")
+    pc = locks.("project_collaborators")
+    assert m && pc
+    assert m < pc
+    assert Enum.at(statements, m) =~ "ORDER BY"
+    assert Enum.at(statements, pc) =~ "ORDER BY"
+  end
+
   defp drain_sql(acc) do
     receive do
       {:sql, sql} -> drain_sql([sql | acc])
