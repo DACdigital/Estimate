@@ -29,6 +29,7 @@ defmodule Estimate.MixProject do
           Estimate.PortfolioFixtures,
           Estimate.TemplatesFixtures,
           EstimateWeb.EstimatorLiveHelpers,
+          Estimate.TestSupport.GoogleStrategyStub,
           EstimateWeb.TestSupport.SafeEventsBareLive,
           EstimateWeb.TestSupport.SafeEventsDeepLive,
           SafeEventsOutside,

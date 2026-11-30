@@ -63,3 +63,8 @@ config :estimate, Estimate.Encryption, key: nil
 # Cheap Argon2 params so every auth test (login, registration, password
 # change) isn't paying production hashing cost; security-irrelevant in test.
 config :argon2_elixir, t_cost: 1, m_cost: 8
+
+# Google sign-in: dummy client config + a stub strategy (no network); see
+# test/support/google_strategy_stub.ex.
+config :estimate, :google_oauth, client_id: "test-client-id", client_secret: "test-client-secret"
+config :estimate, :google_strategy, Estimate.TestSupport.GoogleStrategyStub

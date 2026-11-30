@@ -6,12 +6,11 @@ defmodule EstimateWeb.GoogleAuthController do
   alias EstimateWeb.UserAuth
 
   @compile {:no_warn_undefined, Assent.Strategy.Google}
-  @strategy Assent.Strategy.Google
 
   def request(conn, params) do
     config = google_config()
 
-    case @strategy.authorize_url(config) do
+    case strategy().authorize_url(config) do
       {:ok, %{url: url, session_params: session_params}} ->
         conn
         |> put_session(:google_session_params, session_params)
@@ -30,7 +29,7 @@ defmodule EstimateWeb.GoogleAuthController do
     config = google_config() |> Keyword.put(:session_params, session_params)
     conn = delete_session(conn, :google_session_params)
 
-    case @strategy.callback(config, params) do
+    case strategy().callback(config, params) do
       {:ok, %{user: google_user}} ->
         if google_user["email_verified"] do
           email = google_user["email"]
@@ -74,6 +73,8 @@ defmodule EstimateWeb.GoogleAuthController do
   end
 
   defp maybe_store_return_to(conn, _params), do: conn
+
+  defp strategy, do: Application.get_env(:estimate, :google_strategy, Assent.Strategy.Google)
 
   defp google_config do
     oauth_config = Application.fetch_env!(:estimate, :google_oauth)
