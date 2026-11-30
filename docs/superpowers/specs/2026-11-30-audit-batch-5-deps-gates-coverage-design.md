@@ -50,6 +50,16 @@ Success = a `main` where an advisory, a lint/security finding, a coverage drop o
 - A dependency whose upgrade breaks behaviour and has **no** advisory is pinned back to its previous version (`mix.lock` only) and reported.
 - Gate: `mix precommit` green; `mix deps.audit` reports no vulnerabilities; `mix assets.build` works; the release image builds and boots (controller verifies with the recorded smoke recipe).
 
+### 5A as built (merged local main 8725cf2, 2026-11-30)
+
+- Advisories 21 → 0 (`mix deps.audit`: "No vulnerabilities found."). 985 tests.
+- In-constraint upgrades taken: phoenix 1.8.17, bandit 1.15, req 0.7.5, swoosh 1.30, postgrex 0.23, phoenix_live_view 1.1.34, plug 1.20, assent 0.4, mint 1.11, …
+- The last advisory (`decimal` < 3, unbounded exponent) forced: `number` package removed (own Decimal-only `Format.format_cost/2`, output pinned byte-identical), `decimal` 3.2, `ecto` 3.14.3, `ecto_sql` 3.14.0.
+- `decimal` 3 follow-up: `Estimate.SafeDecimal.round/3`; formatters never raise on a stored value (out-of-range renders in scientific notation); new bounds `hours < 1_000_000`, `hourly_rate < 1_000_000_000`.
+- **Held back:** `anubis_mcp` at `~> 1.9.0` — 1.13+ answers 404 for an unknown MCP session instead of re-creating it. Upgrade is a deliberate later step (client reconnect check + protocol 2025-11-25 integration test).
+- New test seam: `Estimate.HTTP.req_options/0` (`config/test.exs` routes all Req calls to `Req.Test`).
+- Not verifiable in test or local boot — check once after deploy: Google sign-in (assent 0.4), org SMTP send, live Frankfurter/OpenRouter calls, estimator drag-and-drop, and that no stored `hours >= 1e6` / `hourly_rate >= 1e9` rows exist.
+
 ## 5B — CI gates
 
 - **B1 lint/security:** add `credo` and `sobelow` (dev/test only). `.credo.exs` (strict mode; only checks the codebase already satisfies or that are fixed in this sub-batch are enabled — every disabled check listed with a reason). `.sobelow-conf` with `exit: "low"`; each accepted finding skipped by an inline `# sobelow_skip` with a reason, or fixed. New alias `mix lint` = `credo --strict`, `sobelow --config`, `deps.audit`, `hex.audit`. CI runs it. `precommit` unchanged in speed-relevant parts (adds `credo --strict` only).
@@ -69,6 +79,10 @@ Success = a `main` where an advisory, a lint/security finding, a coverage drop o
 8. OAuth consent screen: verify what identifies the client; the attacker-controlled `client_name` must never be the only identifier — the redirect host is always shown and visually dominant.
 9. `Encryption.Rotation.rotate_field` update guarded by key version (no clobber when a lazy re-encrypt raced it).
 10. Flaky 2FA test (`account_security_test.exs:54`): confirm the cause, make it deterministic.
+11. *(found in 5A)* `Estimate.AI.OpenRouter.get_cached_models/0` guards on `expires_at > 0`, but `System.monotonic_time/1` is normally negative, so the model cache never hits and every model search refetches the list. Fix the guard; a real "fetch, then served from cache" test replaces the test whose name currently overstates it.
+12. *(found in 5A)* `settings_live/email.ex` shows `inspect(reason)` of an SMTP failure in the flash — replace with a fixed message, log the reason.
+
+Backlog noted during 5A (not in this batch): `anubis_mcp` 1.14 upgrade; SMTP TLS certificate verification in `Mailer.deliver_with_org_smtp/2`; `EstimatorLive.Helpers` still duplicates `format_rate` / `parse_decimal` from `Format`.
 
 ## 5D — coverage
 
