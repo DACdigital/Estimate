@@ -31,7 +31,7 @@ defmodule EstimateWeb.GoogleAuthController do
 
     case strategy().callback(config, params) do
       {:ok, %{user: google_user}} ->
-        if google_user["email_verified"] do
+        if google_user["email_verified"] == true do
           email = google_user["email"]
           name = google_user["name"] || email
 

@@ -216,6 +216,24 @@ defmodule EstimateWeb.GoogleAuthControllerTest do
       refute get_session(conn, :user_token)
     end
 
+    # Only the boolean true is trusted; truthy lookalikes are not.
+    for {label, value} <- [string_false: "false", string_true: "true", integer_one: 1, nil: nil] do
+      test "email_verified #{label} (#{inspect(value)}): refused, no user, no session", %{
+        conn: conn
+      } do
+        profile = google_profile(%{"email_verified" => unquote(value)})
+        stage_callback(profile)
+        before = user_count()
+
+        conn = conn |> session_conn() |> get(~p"/auth/google/callback", %{"code" => "c"})
+
+        assert redirected_to(conn) == ~p"/users/log_in"
+        assert user_count() == before
+        assert is_nil(Accounts.get_user_by_email(profile["email"]))
+        refute get_session(conn, :user_token)
+      end
+    end
+
     test "unverified Google e-mail of an EXISTING user does not log them in", %{conn: conn} do
       existing = user_fixture()
       stage_callback(google_profile(%{"email" => existing.email, "email_verified" => false}))
