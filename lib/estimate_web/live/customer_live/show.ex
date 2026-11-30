@@ -52,6 +52,7 @@ defmodule EstimateWeb.CustomerLive.Show do
         </div>
         <div class="flex items-center gap-2">
           <.link
+            id="edit-customer"
             patch={~p"/org/#{@org_id}/customers/#{@customer.id}/edit"}
             class="px-3 py-1.5 text-sm text-base-content/70 hover:text-base-content border border-base-300 rounded-lg hover:border-base-content/20 transition-colors"
           >
@@ -59,6 +60,7 @@ defmodule EstimateWeb.CustomerLive.Show do
           </.link>
           <button
             :if={@is_admin}
+            id="delete-customer"
             phx-click="confirm_delete"
             class="px-3 py-1.5 text-sm text-error hover:text-error border border-error/30 dark:border-error/50 rounded-lg hover:border-error/50 transition-colors"
           >
@@ -89,6 +91,7 @@ defmodule EstimateWeb.CustomerLive.Show do
         <% else %>
           <div
             :for={project <- @projects}
+            id={"customer-project-#{project.id}"}
             class="px-6 py-4 flex items-center justify-between border-b border-base-content/10 last:border-b-0 hover:bg-base-200 transition-colors"
           >
             <.link navigate={~p"/org/#{@org_id}/projects/#{project.id}"} class="flex-1 min-w-0">
@@ -143,6 +146,7 @@ defmodule EstimateWeb.CustomerLive.Show do
             Type <span class="font-medium text-base-content">{@customer.name}</span> to confirm:
           </p>
           <input
+            id="delete-confirmation-input"
             type="text"
             phx-keyup="validate_delete_confirmation"
             value={@delete_confirmation_input}
@@ -158,6 +162,7 @@ defmodule EstimateWeb.CustomerLive.Show do
               Cancel
             </button>
             <button
+              id="confirm-delete-customer"
               phx-click="delete"
               disabled={@delete_confirmation_input != @customer.name}
               class={"px-4 py-2 text-sm rounded-lg font-medium #{if @delete_confirmation_input == @customer.name, do: "bg-error text-neutral-content hover:bg-error/90", else: "bg-base-300 text-base-content/30 cursor-not-allowed"}"}

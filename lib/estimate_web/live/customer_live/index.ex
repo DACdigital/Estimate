@@ -19,6 +19,7 @@ defmodule EstimateWeb.CustomerLive.Index do
         </div>
         <.link
           :if={@is_admin}
+          id="add-customer"
           patch={~p"/org/#{@org_id}/customers/new"}
           class="px-4 py-2 bg-neutral text-neutral-content text-sm rounded-lg hover:bg-neutral/90 transition-colors font-medium"
         >
@@ -35,6 +36,7 @@ defmodule EstimateWeb.CustomerLive.Index do
           Showing: customers missing description
         </span>
         <.link
+          id="clear-watchtower-filter"
           patch={~p"/org/#{@org_id}/customers"}
           class="text-base-content/40 hover:text-base-content/70 transition-colors"
         >
@@ -55,6 +57,7 @@ defmodule EstimateWeb.CustomerLive.Index do
         <% else %>
           <div
             :for={customer <- @customers}
+            id={"customer-#{customer.id}"}
             class="px-6 py-5 flex items-center gap-4 border-b border-base-content/10 last:border-b-0 hover:bg-base-200 transition-colors"
           >
             <.link
@@ -80,17 +83,21 @@ defmodule EstimateWeb.CustomerLive.Index do
               <span :if={customer.default_currency} class="text-xs text-base-content/40 font-mono">
                 {customer.default_currency.code}
               </span>
-              <span class={[
-                "text-xs px-2 py-0.5 rounded-full bg-base-200",
-                if(customer.project_count == 0,
-                  do: "text-base-content/40",
-                  else: "text-base-content/60"
-                )
-              ]}>
+              <span
+                id={"customer-#{customer.id}-count"}
+                class={[
+                  "text-xs px-2 py-0.5 rounded-full bg-base-200",
+                  if(customer.project_count == 0,
+                    do: "text-base-content/40",
+                    else: "text-base-content/60"
+                  )
+                ]}
+              >
                 {project_count_label(customer.project_count)}
               </span>
               <.link
                 :if={@is_admin}
+                id={"edit-customer-#{customer.id}"}
                 patch={~p"/org/#{@org_id}/customers/#{customer.id}/edit"}
                 class="text-base-content/40 hover:text-base-content/70 transition-colors"
               >

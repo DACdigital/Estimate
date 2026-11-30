@@ -72,6 +72,7 @@ defmodule EstimateWeb.RolesLive.Index do
                   <%= if @editing_template_id == template.id do %>
                     <.form
                       for={@edit_form}
+                      id="edit-role-form"
                       phx-submit="update_template"
                       class="flex items-center gap-2"
                     >
@@ -120,6 +121,7 @@ defmodule EstimateWeb.RolesLive.Index do
                       <div class="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity ml-auto">
                         <button
                           :if={@is_admin}
+                          id={"edit-role-#{template.id}"}
                           phx-click="edit_template"
                           phx-value-id={template.id}
                           class="text-base-content/40 hover:text-base-content/70 transition-colors"
@@ -129,6 +131,7 @@ defmodule EstimateWeb.RolesLive.Index do
                         </button>
                         <button
                           :if={@is_admin}
+                          id={"delete-role-#{template.id}"}
                           phx-click="confirm_delete"
                           phx-value-id={template.id}
                           class="text-base-content/40 hover:text-error transition-colors"
@@ -144,6 +147,7 @@ defmodule EstimateWeb.RolesLive.Index do
                   <% rate = Enum.find(template.rates, fn r -> r.currency_id == currency.id end) %>
                   <div class="py-4 text-center">
                     <input
+                      id={"rate-#{template.id}-#{currency.id}"}
                       type="number"
                       step="0.01"
                       min="0"
@@ -160,6 +164,7 @@ defmodule EstimateWeb.RolesLive.Index do
                 <% end %>
                 <div class="py-4 text-center">
                   <input
+                    id={"overhead-#{template.id}-pm_overhead"}
                     type="number"
                     step="1"
                     min="0"
@@ -174,6 +179,7 @@ defmodule EstimateWeb.RolesLive.Index do
                 </div>
                 <div class="py-4 text-center">
                   <input
+                    id={"overhead-#{template.id}-qa_overhead"}
                     type="number"
                     step="1"
                     min="0"
@@ -188,6 +194,7 @@ defmodule EstimateWeb.RolesLive.Index do
                 </div>
                 <div class="py-4 text-center">
                   <input
+                    id={"overhead-#{template.id}-risk_buffer"}
                     type="number"
                     step="1"
                     min="0"
@@ -215,6 +222,7 @@ defmodule EstimateWeb.RolesLive.Index do
         <.form
           :if={@is_admin}
           for={@new_form}
+          id="add-role-form"
           phx-submit="add_template"
           class="px-6 py-4 bg-base-100 border-t border-base-300"
         >

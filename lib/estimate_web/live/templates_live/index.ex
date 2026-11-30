@@ -22,6 +22,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
           <div class="bg-base-100 border border-base-300 rounded-xl p-5 hover:border-base-content/20 transition-colors group">
             <div class="flex items-start justify-between">
               <.link
+                id={"template-link-#{template.id}"}
                 navigate={~p"/org/#{@org_id}/templates/#{template.id}"}
                 class="flex-1 min-w-0"
               >
@@ -44,6 +45,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
               </.link>
               <button
                 :if={@is_admin}
+                id={"delete-template-#{template.id}"}
                 phx-click="confirm_delete"
                 phx-value-id={template.id}
                 class="p-1.5 text-base-content/40 hover:text-error opacity-0 group-hover:opacity-100 transition-all"
@@ -68,6 +70,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
         <div class="px-6 pt-4 pb-2">
           <div class="flex gap-2">
             <button
+              id="creation-mode-manual"
               type="button"
               phx-click="set_creation_mode"
               phx-value-mode="manual"
@@ -76,6 +79,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
               <.icon name="hero-plus" class="w-4 h-4 inline-block mr-1 -mt-0.5" /> Manual
             </button>
             <button
+              id="creation-mode-json"
               type="button"
               phx-click="set_creation_mode"
               phx-value-mode="json"
@@ -88,7 +92,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
         </div>
 
         <%= if @creation_mode == "manual" do %>
-          <form phx-submit="create_template" class="px-6 py-4">
+          <form id="create-template-form" phx-submit="create_template" class="px-6 py-4">
             <div class="flex items-center gap-3">
               <input
                 type="text"
@@ -108,6 +112,7 @@ defmodule EstimateWeb.TemplatesLive.Index do
           </form>
         <% else %>
           <form
+            id="import-template-form"
             phx-submit="create_template_from_json"
             phx-change="validate_template_json"
             class="px-6 py-4 space-y-4"

@@ -45,6 +45,7 @@ defmodule EstimateWeb.Components.SearchComponent do
         <div class="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
           <button
             :if={@query != ""}
+            id={"#{@id}-clear"}
             type="button"
             phx-click="clear"
             phx-target={@myself}
@@ -78,6 +79,7 @@ defmodule EstimateWeb.Components.SearchComponent do
         <div :if={@results != []} class="max-h-80 overflow-y-auto">
           <%= for {result, idx} <- Enum.with_index(@results) do %>
             <.link
+              id={"#{@id}-result-#{idx}"}
               navigate={result_path(result, @org_id)}
               class={[
                 "flex items-center gap-3 px-4 py-2.5 hover:bg-base-200 transition-colors",

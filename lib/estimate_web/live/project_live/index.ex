@@ -20,6 +20,7 @@ defmodule EstimateWeb.ProjectLive.Index do
           </div>
         </div>
         <.link
+          id="new-project"
           patch={~p"/org/#{@org_id}/projects/new"}
           class="px-4 py-2 bg-neutral text-neutral-content text-sm rounded-lg hover:bg-neutral/90 transition-colors font-medium"
         >
@@ -36,6 +37,7 @@ defmodule EstimateWeb.ProjectLive.Index do
           Showing: projects missing descriptions
         </span>
         <.link
+          id="clear-watchtower-filter"
           patch={~p"/org/#{@org_id}/projects"}
           class="text-base-content/40 hover:text-base-content/70 transition-colors"
         >
@@ -56,6 +58,7 @@ defmodule EstimateWeb.ProjectLive.Index do
         <% else %>
           <div
             :for={project <- @projects}
+            id={"project-#{project.id}"}
             class="px-6 py-5 flex items-center gap-4 border-b border-base-content/10 last:border-b-0 hover:bg-base-200 transition-colors"
           >
             <.link
@@ -84,6 +87,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                 {project.status}
               </span>
               <.link
+                id={"edit-project-#{project.id}"}
                 patch={~p"/org/#{@org_id}/projects/#{project.id}/edit"}
                 class="text-base-content/40 hover:text-base-content/70 transition-colors"
               >
@@ -468,6 +472,7 @@ defmodule EstimateWeb.ProjectLive.Index do
   defp filter_pill(assigns) do
     ~H"""
     <button
+      id={"filter-#{@value}"}
       phx-click="toggle_filter"
       phx-value-filter={@value}
       class={"px-3 py-1 rounded-md transition-colors #{if @active, do: "bg-base-100 text-base-content shadow-sm", else: "text-base-content/50 hover:text-base-content/70"}"}
