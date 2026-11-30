@@ -14,7 +14,8 @@ defmodule EstimateWeb.MCP.Tools.RemoveProjectMember do
   @impl true
   def execute(params, frame) do
     Write.execute(frame, Authz.manage_gate(params.project_id), fn %{org_id: org_id} = claims ->
-      with {:ok, user} <- ProjectMembers.resolve_user(params.email, org_id),
+      with {:ok, user} <-
+             ProjectMembers.resolve_removable_user(params.email, params.project_id, org_id),
            {:ok, collab} <- ProjectMembers.fetch_other(params.project_id, user, claims),
            {:ok, _removed} <- Portfolio.remove_collaborator(collab) do
         {:ok,

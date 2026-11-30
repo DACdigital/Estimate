@@ -18,6 +18,22 @@ defmodule EstimateWeb.MCP.ProjectMembers do
     end
   end
 
+  @doc """
+  Like `resolve_user/2`, for removal only: when no org member has `email`, fall
+  back to a collaborator of THIS project with that email (a user who left the
+  organization but kept a leftover row). Never a system-wide e-mail lookup, and
+  the same error for every miss, so it cannot probe for accounts. Callers have
+  already passed `Authz.manage_gate/1` for `project_id`.
+  """
+  def resolve_removable_user(email, project_id, org_id) do
+    with {:error, :member_not_found} <- resolve_user(email, org_id) do
+      case Portfolio.get_collaborator_by_email(project_id, email) do
+        %{user: user} -> {:ok, user}
+        nil -> {:error, :member_not_found}
+      end
+    end
+  end
+
   @doc "The target's collaborator row on the project; never the caller's own (mirrors the web's self-guards)."
   def fetch_other(project_id, user, %{user_id: caller_id}) do
     case Portfolio.get_collaborator(project_id, user.id) do

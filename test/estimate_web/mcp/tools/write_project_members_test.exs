@@ -6,7 +6,14 @@ defmodule EstimateWeb.MCP.Tools.WriteProjectMembersTest do
   alias Anubis.Server.Response
   alias Estimate.MCP.OAuth.Scopes
   alias Estimate.Portfolio
-  alias EstimateWeb.MCP.Tools.{AddProjectMember, RemoveProjectMember, UpdateProjectMember}
+  alias Estimate.Repo
+
+  alias EstimateWeb.MCP.Tools.{
+    AddProjectMember,
+    ListProjectMembers,
+    RemoveProjectMember,
+    UpdateProjectMember
+  }
 
   setup do
     %{user: owner, organization: org} = user_with_organization_fixture()
@@ -406,6 +413,96 @@ defmodule EstimateWeb.MCP.Tools.WriteProjectMembersTest do
              ) == "not found"
 
       assert roles(foreign) == %{other_owner.id => "owner"}
+    end
+  end
+
+  describe "collaborator rows of users who left the organization" do
+    # Leftover state from before delete_membership/2 cleaned collaborator rows:
+    # delete only the membership row, bypassing delete_membership/2.
+    defp leftover(org, project, role) do
+      user = member(org, {project, role})
+      membership = Estimate.Organizations.get_user_membership(user.id, org.id)
+      Repo.delete!(membership)
+      user
+    end
+
+    test "list_project_members still lists them", %{owner: owner, org: org, project: project} do
+      ex = leftover(org, project, "viewer")
+
+      assert {:reply, resp, _} =
+               ListProjectMembers.execute(%{project_id: project.id}, mcp_frame(owner, org))
+
+      assert ex.id in Enum.map(json_content(resp)["members"], & &1["user_id"])
+    end
+
+    test "remove_project_member removes the row (case-insensitive, trimmed email)", %{
+      owner: owner,
+      org: org,
+      project: project
+    } do
+      ex = leftover(org, project, "viewer")
+
+      assert {:reply, resp, _} =
+               RemoveProjectMember.execute(
+                 %{project_id: project.id, email: "  " <> String.upcase(ex.email) <> " "},
+                 mcp_frame(owner, org)
+               )
+
+      refute resp.isError
+      assert json_content(resp)["user_id"] == ex.id
+      refute Map.has_key?(roles(project), ex.id)
+    end
+
+    test "the last-owner guard still applies", %{org: org, project: project} do
+      admin = user_fixture()
+      _ = membership_fixture(admin, org, "admin")
+      owner_ex = leftover(org, project, "owner")
+      # demote the original owner so the leftover row is the last owner
+      original = Enum.find(Portfolio.list_collaborators(project.id), &(&1.user_id != owner_ex.id))
+      {:ok, _} = Portfolio.update_collaborator_role(original, "viewer")
+      before = roles(project)
+
+      assert error(
+               RemoveProjectMember.execute(
+                 %{project_id: project.id, email: owner_ex.email},
+                 mcp_frame(admin, org, "admin")
+               )
+             ) == "cannot remove or demote the last project owner"
+
+      assert roles(project) == before
+    end
+
+    test "update_project_member still requires an organization member", %{
+      owner: owner,
+      org: org,
+      project: project
+    } do
+      ex = leftover(org, project, "viewer")
+      before = roles(project)
+
+      assert error(
+               UpdateProjectMember.execute(
+                 %{project_id: project.id, email: ex.email, role: "editor"},
+                 mcp_frame(owner, org)
+               )
+             ) == "no organization member with that email"
+
+      assert roles(project) == before
+    end
+
+    test "an e-mail with an account but no row on THIS project is not resolved", %{
+      owner: owner,
+      org: org,
+      project: project
+    } do
+      stranger = user_fixture()
+
+      assert error(
+               RemoveProjectMember.execute(
+                 %{project_id: project.id, email: stranger.email},
+                 mcp_frame(owner, org)
+               )
+             ) == "no organization member with that email"
     end
   end
 end

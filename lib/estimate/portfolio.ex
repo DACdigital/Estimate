@@ -480,6 +480,24 @@ defmodule Estimate.Portfolio do
     end)
   end
 
+  @doc """
+  The collaborator of `project_id` whose user has `email` (trimmed; the column
+  is citext, so case-insensitive). Scoped to the one project, never a
+  system-wide lookup by e-mail.
+  """
+  def get_collaborator_by_email(project_id, email) when is_binary(email) do
+    email = String.trim(email)
+
+    Repo.ensure_org_context(fn ->
+      from(pc in ProjectCollaborator,
+        join: u in assoc(pc, :user),
+        where: pc.project_id == ^project_id and u.email == ^email,
+        preload: [user: u]
+      )
+      |> Repo.one()
+    end)
+  end
+
   def list_collaborators(project_id) do
     Repo.ensure_org_context(fn ->
       from(pc in ProjectCollaborator,
