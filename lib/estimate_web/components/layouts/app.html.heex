@@ -129,6 +129,8 @@
             module={EstimateWeb.Components.SearchComponent}
             id="global-search"
             org_id={@org_id}
+            user_id={@current_user.id}
+            role={@current_membership.role}
           />
         <% else %>
           <div class="relative">

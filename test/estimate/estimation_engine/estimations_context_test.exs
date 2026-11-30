@@ -159,13 +159,13 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
   describe "update_estimation/2" do
     test "updates and re-indexes under the new name", %{org: org, project: project} do
       estimation = estimation_fixture(project, %{name: "Before"})
-      assert Search.search(org.id, "Gnuhood") == []
+      assert Search.search(org_owner_scope(org), "Gnuhood") == []
 
       assert {:ok, updated} =
                EstimationEngine.update_estimation(estimation, %{"name" => "Gnuhood plan"})
 
       assert updated.name == "Gnuhood plan"
-      assert [%{type: "estimation", id: id}] = Search.search(org.id, "Gnuhood")
+      assert [%{type: "estimation", id: id}] = Search.search(org_owner_scope(org), "Gnuhood")
       assert id == estimation.id
     end
 
@@ -201,14 +201,14 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
     test "soft delete hides it, clears current and drops it from search and listings",
          %{org: org, project: project} do
       estimation = estimation_fixture(project, %{name: "Okapiform"})
-      assert [_] = Search.search(org.id, "Okapiform")
+      assert [_] = Search.search(org_owner_scope(org), "Okapiform")
       assert estimation.is_current
 
       assert {:ok, deleted} = EstimationEngine.soft_delete_estimation(estimation)
       assert deleted.deleted_at
       refute deleted.is_current
 
-      assert Search.search(org.id, "Okapiform") == []
+      assert Search.search(org_owner_scope(org), "Okapiform") == []
       assert EstimationEngine.list_estimations(project.id, org.id) == []
 
       assert_raise Ecto.NoResultsError, fn ->
@@ -255,7 +255,7 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       assert {:ok, restored} = EstimationEngine.restore_estimation(deleted)
       assert restored.deleted_at == nil
       assert Repo.get!(Estimation, estimation.id).is_current
-      assert [%{id: id}] = Search.search(org.id, "Axolotline")
+      assert [%{id: id}] = Search.search(org_owner_scope(org), "Axolotline")
       assert id == estimation.id
     end
 
@@ -340,7 +340,7 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       refute Repo.get(Epic, epic.id)
       refute Repo.get(Estimate.EstimationEngine.Task, task.id)
       assert scoped.(estimation.id) == %{roles: 0, epics: 0, tasks: 0, estimates: 0}
-      assert Search.search(org.id, "Tapirine") == []
+      assert Search.search(org_owner_scope(org), "Tapirine") == []
       assert EstimationEngine.list_deleted_estimations(project.id) == []
 
       # the sibling is untouched
@@ -415,7 +415,7 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       Repo.delete_all(Estimate.Search.SearchIndex)
 
       {:ok, _} = EstimationEngine.create_task(%{"name" => "Manatee", "epic_id" => epic.id})
-      assert [%{type: "estimation"}] = Search.search(org.id, "Manatee")
+      assert [%{type: "estimation"}] = Search.search(org_owner_scope(org), "Manatee")
 
       Repo.delete_all(Estimate.Search.SearchIndex)
       {:ok, _} = EstimationEngine.soft_delete_estimation(estimation)

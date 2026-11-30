@@ -109,7 +109,7 @@ defmodule EstimateWeb.Components.SearchComponent do
   def handle_event("search", %{"value" => query}, socket) do
     results =
       if String.length(query) >= 2 do
-        Search.search(socket.assigns.org_id, query)
+        Search.search(search_scope(socket.assigns), query)
       else
         []
       end
@@ -170,6 +170,11 @@ defmodule EstimateWeb.Components.SearchComponent do
   def handle_event("navigate_results", _, socket) do
     {:noreply, socket}
   end
+
+  # Same keys as the MCP claims map; the role decides whether Search filters by
+  # project collaboration (admins see every project of the organization).
+  defp search_scope(%{org_id: org_id, user_id: user_id, role: role}),
+    do: %{org_id: org_id, user_id: user_id, role: role}
 
   defp result_path(%{type: "customer", path_ids: %{"customer_id" => customer_id}}, org_id) do
     ~p"/org/#{org_id}/customers/#{customer_id}"

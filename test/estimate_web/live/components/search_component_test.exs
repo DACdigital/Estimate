@@ -131,6 +131,42 @@ defmodule EstimateWeb.Components.SearchComponentTest do
 
       assert has_element?(lv, @dropdown, "Hippogriff portal")
     end
+
+    test "a member finds no project they do not collaborate on, nor its estimation", ctx do
+      member = user_fixture()
+      _ = membership_fixture(member, ctx.org, "member")
+      {:ok, _} = Portfolio.add_collaborator(ctx.project.id, member.id, "viewer")
+      hidden = project_fixture(ctx.customer, ctx.owner, %{"name" => "Hippogriff vault"})
+      hidden_est = estimation_fixture(hidden, %{name: "Hippogriff vault plan"})
+
+      lv = mount_as(ctx.conn, member, ctx.org)
+      type(lv, "hippogriff")
+
+      assert has_element?(
+               lv,
+               ~s{#{@dropdown} a[href="/org/#{ctx.org.id}/projects/#{ctx.project.id}"]}
+             )
+
+      refute has_element?(lv, ~s{#{@dropdown} a[href="/org/#{ctx.org.id}/projects/#{hidden.id}"]})
+
+      refute has_element?(
+               lv,
+               ~s{#{@dropdown} a[href$="/estimations/#{hidden_est.id}/estimator"]}
+             )
+    end
+
+    test "an organization admin finds a project they do not collaborate on", ctx do
+      admin = user_fixture()
+      _ = membership_fixture(admin, ctx.org, "admin")
+
+      lv = mount_as(ctx.conn, admin, ctx.org)
+      type(lv, "hippogriff")
+
+      assert has_element?(
+               lv,
+               ~s{#{@dropdown} a[href="/org/#{ctx.org.id}/projects/#{ctx.project.id}"]}
+             )
+    end
   end
 
   describe "clear, show and hide" do

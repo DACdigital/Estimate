@@ -67,6 +67,17 @@ defmodule Estimate.DataCase do
   end
 
   @doc """
+  The `Estimate.Search.search/3` scope of the organization's owner (an admin
+  role, so no collaborator filter applies).
+  """
+  def org_owner_scope(%{id: org_id}) do
+    %{user_id: user_id, role: role} =
+      Estimate.Repo.get_by!(Estimate.Accounts.Membership, organization_id: org_id, role: "owner")
+
+    %{org_id: org_id, user_id: user_id, role: role}
+  end
+
+  @doc """
   A helper that transforms changeset errors into a map of messages.
 
       assert {:error, changeset} = Accounts.create_user(%{password: "short"})

@@ -130,7 +130,7 @@ defmodule Estimate.EstimationEngine.ImportTest do
       assert {:ok, estimation} =
                EstimationEngine.create_estimation_from_json(attrs, parsed, @roles)
 
-      assert [%{type: "estimation", id: id}] = Search.search(org.id, "Zebrafish")
+      assert [%{type: "estimation", id: id}] = Search.search(org_owner_scope(org), "Zebrafish")
       assert id == estimation.id
     end
 

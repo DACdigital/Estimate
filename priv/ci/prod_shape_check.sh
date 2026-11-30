@@ -11,6 +11,9 @@
 #   - under the prod runtime (MIX_ENV=prod, SET ROLE estimate_app), RLS isolates
 #     two organizations on `projects`, including by-id probes and the
 #     no-org-context case.
+#   - search_index follows project access: a plain member of an org who
+#     collaborates on nothing reads no project/estimation rows (raw query, RLS
+#     only), while the org owner reads the project row the app indexed.
 # - a catalog guard: every table in schema public with an organization_id column
 #   has row-level security enabled, except an explicit, reasoned allowlist
 #   (memberships, invites, join_requests) in prod_shape_check.exs.

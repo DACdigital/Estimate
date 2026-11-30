@@ -27,7 +27,7 @@ defmodule Estimate.CRMContextTest do
       assert {customer.organization_id, customer.key, customer.country} == {org.id, "ACMEX", "DE"}
 
       assert [%{type: "customer", id: id, title: "Quillbrook Ltd", subtitle: "ACMEX"}] =
-               Search.search(org.id, "Quillbrook")
+               Search.search(org_owner_scope(org), "Quillbrook")
 
       assert id == customer.id
     end
@@ -109,9 +109,9 @@ defmodule Estimate.CRMContextTest do
 
       assert {updated.name, updated.description} == {"Pelicanry", "d"}
 
-      assert [%{id: id}] = Search.search(org.id, "Pelicanry")
+      assert [%{id: id}] = Search.search(org_owner_scope(org), "Pelicanry")
       assert id == customer.id
-      assert Search.search(org.id, "Before") == []
+      assert Search.search(org_owner_scope(org), "Before") == []
     end
 
     test "clearing the country keeps nil; an invalid change is refused and not indexed", %{
@@ -165,7 +165,7 @@ defmodule Estimate.CRMContextTest do
 
       survivor = customer_fixture(org, %{"name" => "Marmotsurvivor"})
 
-      assert length(Search.search(org.id, "Marmot", limit: 10)) == 4
+      assert length(Search.search(org_owner_scope(org), "Marmot", limit: 10)) == 4
 
       assert {:ok, %Customer{}} = CRM.delete_customer(customer)
 
@@ -173,7 +173,9 @@ defmodule Estimate.CRMContextTest do
       refute Repo.get(Project, project.id)
       refute Repo.get(Estimation, estimation.id)
 
-      assert [%{id: id, type: "customer"}] = Search.search(org.id, "Marmot", limit: 10)
+      assert [%{id: id, type: "customer"}] =
+               Search.search(org_owner_scope(org), "Marmot", limit: 10)
+
       assert id == survivor.id
     end
   end

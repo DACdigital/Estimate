@@ -331,7 +331,7 @@ defmodule Estimate.PortfolioContextTest do
         Portfolio.create_project(%{"name" => "Quokkaworks"}, alpha.id, owner.id, org.id)
 
       assert [%{type: "project", id: id, subtitle: "Alpha"}] =
-               Search.search(org.id, "Quokkaworks")
+               Search.search(org_owner_scope(org), "Quokkaworks")
 
       assert id == project.id
     end
@@ -339,7 +339,7 @@ defmodule Estimate.PortfolioContextTest do
 
   describe "update_project/2" do
     test "updates fields and re-indexes under the new name", %{org: org, p1: p1} do
-      assert [] == Search.search(org.id, "Narwhalry")
+      assert [] == Search.search(org_owner_scope(org), "Narwhalry")
 
       assert {:ok, updated} =
                Portfolio.update_project(p1, %{"name" => "Narwhalry", "status" => "completed"})
@@ -347,7 +347,7 @@ defmodule Estimate.PortfolioContextTest do
       assert {updated.name, updated.status} == {"Narwhalry", "completed"}
       assert is_struct(updated.customer, Estimate.CRM.Customer)
 
-      assert [%{id: id}] = Search.search(org.id, "Narwhalry")
+      assert [%{id: id}] = Search.search(org_owner_scope(org), "Narwhalry")
       assert id == p1.id
       assert Repo.get!(Project, p1.id).status == "completed"
     end
@@ -358,7 +358,7 @@ defmodule Estimate.PortfolioContextTest do
 
       assert %{status: [_], name: [_]} = errors_on(changeset)
       assert Repo.get!(Project, p1.id).name == "P1"
-      assert Search.search(org.id, "P1") |> Enum.map(& &1.title) == ["P1"]
+      assert Search.search(org_owner_scope(org), "P1") |> Enum.map(& &1.title) == ["P1"]
     end
 
     test "a customer or currency of another organization is refused", %{p1: p1} do
@@ -391,7 +391,7 @@ defmodule Estimate.PortfolioContextTest do
     test "deleting removes the project, its collaborators, roles, estimations and their search entries",
          %{org: org, p1: p1} do
       est = estimation_fixture(p1, %{"name" => "Pangolinesque"})
-      assert [%{type: "estimation"}] = Search.search(org.id, "Pangolinesque")
+      assert [%{type: "estimation"}] = Search.search(org_owner_scope(org), "Pangolinesque")
 
       assert {:ok, %Project{}} = Portfolio.delete_project(p1)
 
@@ -402,8 +402,8 @@ defmodule Estimate.PortfolioContextTest do
                0
 
       assert Repo.aggregate(from(r in ProjectRole, where: r.project_id == ^p1.id), :count) == 0
-      assert Search.search(org.id, "Pangolinesque") == []
-      assert Search.search(org.id, "P1", types: ["project"]) == []
+      assert Search.search(org_owner_scope(org), "Pangolinesque") == []
+      assert Search.search(org_owner_scope(org), "P1", types: ["project"]) == []
     end
   end
 

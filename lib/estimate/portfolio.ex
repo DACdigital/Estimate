@@ -249,20 +249,9 @@ defmodule Estimate.Portfolio do
   end
 
   def delete_project(%Project{} = project) do
-    Repo.ensure_org_context(fn ->
-      Search.remove_index_for_project(project.id)
-
-      result = Repo.delete(project)
-
-      case result do
-        {:ok, project} ->
-          Search.remove_index("project", project.id)
-          {:ok, project}
-
-        error ->
-          error
-      end
-    end)
+    # The project's and its estimations' search_index rows go with it
+    # (foreign key ON DELETE CASCADE, not subject to RLS).
+    Repo.ensure_org_context(fn -> Repo.delete(project) end)
   end
 
   def deletion_impact(%Project{} = project) do

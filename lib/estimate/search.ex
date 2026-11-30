@@ -4,6 +4,8 @@ defmodule Estimate.Search do
   """
 
   import Ecto.Query
+  alias Estimate.Accounts.Membership
+  alias Estimate.Portfolio.ProjectCollaborator
   alias Estimate.Repo
   alias Estimate.Search.SearchIndex
 
@@ -12,10 +14,17 @@ defmodule Estimate.Search do
   @default_limit 8
 
   @doc """
-  Searches across all indexed entities for the given organization.
+  Searches the indexed entities the caller may see in their organization.
+
+  `scope` is `%{org_id: _, user_id: _, role: _}` (the membership role). Customers
+  are visible to every member; projects and estimations only to organization
+  admins and the project's collaborators — the same rule as the `search_index`
+  SELECT policy, applied here as well so the query is correct on any connection.
+
   Returns list of results with type, id, title, subtitle, path_ids, and rank.
   """
-  def search(org_id, query, opts \\ []) do
+  def search(%{org_id: org_id, user_id: user_id, role: role}, query, opts \\ [])
+      when is_binary(org_id) and is_binary(user_id) do
     Repo.ensure_org_context(fn ->
       query = query |> String.trim() |> String.slice(0, @max_query_length)
 
@@ -56,10 +65,22 @@ defmodule Estimate.Search do
           )
 
         base_query
+        |> scope_to_project_access(user_id, role)
         |> maybe_filter_types(types)
         |> Repo.all()
       end
     end)
+  end
+
+  defp scope_to_project_access(query, user_id, role) do
+    if role in Membership.admin_roles() do
+      query
+    else
+      collaborated =
+        from(pc in ProjectCollaborator, where: pc.user_id == ^user_id, select: pc.project_id)
+
+      from(s in query, where: is_nil(s.project_id) or s.project_id in subquery(collaborated))
+    end
   end
 
   defp maybe_filter_types(query, nil), do: query
@@ -123,6 +144,7 @@ defmodule Estimate.Search do
         organization_id: customer.organization_id,
         searchable_type: "project",
         searchable_id: id,
+        project_id: id,
         title: project.name,
         subtitle: customer.name,
         path_ids: %{customer_id: customer.id, project_id: id},
@@ -174,6 +196,7 @@ defmodule Estimate.Search do
         organization_id: project.customer.organization_id,
         searchable_type: "estimation",
         searchable_id: id,
+        project_id: project.id,
         title: estimation.name,
         subtitle: "#{project.customer.name} / #{project.name}",
         path_ids: %{
@@ -218,6 +241,10 @@ defmodule Estimate.Search do
 
   @doc """
   Removes an entry from the search index.
+
+  Not needed when a project is deleted (directly or through its customer): the
+  `search_index.project_id` foreign key cascades the project's and its
+  estimations' rows.
   """
   def remove_index(type, id) do
     Repo.ensure_org_context(fn ->
@@ -230,62 +257,16 @@ defmodule Estimate.Search do
     end)
   end
 
-  @doc """
-  Removes search index entries for all estimations belonging to a project.
-  Must be called BEFORE deleting the project (cascade would remove estimation rows).
-  """
-  def remove_index_for_project(project_id) do
-    Repo.ensure_org_context(fn ->
-      from(s in SearchIndex,
-        where:
-          s.searchable_type == "estimation" and
-            s.searchable_id in subquery(
-              from(e in Estimate.EstimationEngine.Estimation,
-                where: e.project_id == ^project_id,
-                select: e.id
-              )
-            )
-      )
-      |> Repo.delete_all()
-
-      :ok
-    end)
-  end
-
-  @doc """
-  Removes search index entries for all projects and estimations belonging to a customer.
-  Must be called BEFORE deleting the customer (cascade would remove child rows).
-  """
-  def remove_index_for_customer(customer_id) do
-    Repo.ensure_org_context(fn ->
-      project_ids =
-        from(p in Estimate.Portfolio.Project,
-          where: p.customer_id == ^customer_id,
-          select: p.id
-        )
-
-      from(s in SearchIndex,
-        where:
-          (s.searchable_type == "project" and s.searchable_id in subquery(project_ids)) or
-            (s.searchable_type == "estimation" and
-               s.searchable_id in subquery(
-                 from(e in Estimate.EstimationEngine.Estimation,
-                   where: e.project_id in subquery(project_ids),
-                   select: e.id
-                 )
-               ))
-      )
-      |> Repo.delete_all()
-
-      :ok
-    end)
-  end
-
+  # INSERT … ON CONFLICT DO UPDATE: under RLS the new row and the conflicting row
+  # must pass the search_index policies (all the same predicate), so only a
+  # caller who can see the entity (admin or project collaborator; anyone for a
+  # customer) can write its row. A caller who cannot raises a Postgres
+  # insufficient_privilege error.
   defp upsert_index(attrs) do
     %SearchIndex{}
     |> SearchIndex.changeset(attrs)
     |> Repo.insert(
-      on_conflict: {:replace, [:title, :subtitle, :path_ids, :content, :updated_at]},
+      on_conflict: {:replace, [:project_id, :title, :subtitle, :path_ids, :content, :updated_at]},
       conflict_target: [:searchable_type, :searchable_id]
     )
   end

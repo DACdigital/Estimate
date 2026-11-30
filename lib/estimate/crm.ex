@@ -94,8 +94,7 @@ defmodule Estimate.CRM do
 
   def delete_customer(%Customer{} = customer) do
     Repo.ensure_org_context(fn ->
-      Search.remove_index_for_customer(customer.id)
-
+      # Its projects cascade, and their search_index rows with them (foreign key).
       result = Repo.delete(customer)
 
       case result do

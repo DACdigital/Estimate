@@ -70,7 +70,7 @@ defmodule Estimate.EstimationEngine.CreateTaskWithEstimatesTest do
              )
 
     assert Enum.any?(
-             Estimate.Search.search(org.id, "Zyxelquat"),
+             Estimate.Search.search(org_owner_scope(org), "Zyxelquat"),
              &(&1.type == "estimation" and &1.id == est.id)
            )
   end

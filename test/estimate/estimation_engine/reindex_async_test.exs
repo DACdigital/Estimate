@@ -34,12 +34,12 @@ defmodule Estimate.EstimationEngine.ReindexAsyncTest do
 
   test "outside the test env the reindex runs in a supervised task and indexes the estimation",
        %{org: org, estimation: estimation} do
-    assert Search.search(org.id, "Asyncable") == []
+    assert Search.search(org_owner_scope(org), "Asyncable") == []
 
     EstimationEngine.reindex_estimation_async(estimation.id)
     await_children()
 
-    assert [%{type: "estimation", id: id}] = Search.search(org.id, "Asyncable")
+    assert [%{type: "estimation", id: id}] = Search.search(org_owner_scope(org), "Asyncable")
     assert id == estimation.id
   end
 
@@ -54,6 +54,6 @@ defmodule Estimate.EstimationEngine.ReindexAsyncTest do
       end)
 
     assert log =~ "Search reindex skipped"
-    assert Search.search(org.id, "Asyncable") == []
+    assert Search.search(org_owner_scope(org), "Asyncable") == []
   end
 end

@@ -197,7 +197,7 @@ defmodule Estimate.EstimationEngine.RolesTasksEstimatesTest do
                EstimationEngine.update_task(task, %{"name" => "Wombatics", "priority" => "could"})
 
       assert {updated.name, updated.priority} == {"Wombatics", "could"}
-      assert [%{type: "estimation"}] = Search.search(org.id, "Wombatics")
+      assert [%{type: "estimation"}] = Search.search(org_owner_scope(org), "Wombatics")
 
       assert {:error, changeset} = EstimationEngine.update_task(updated, %{"priority" => "later"})
       assert %{priority: [_]} = errors_on(changeset)
@@ -207,23 +207,23 @@ defmodule Estimate.EstimationEngine.RolesTasksEstimatesTest do
     test "update_task/2 without a name change does not touch the search index",
          %{org: org, epic: epic} do
       task = task_fixture(epic, %{name: "Stable"})
-      assert [_] = Search.search(org.id, "Stable")
+      assert [_] = Search.search(org_owner_scope(org), "Stable")
       Repo.delete_all(Estimate.Search.SearchIndex)
 
       assert {:ok, _} = EstimationEngine.update_task(task, %{"description" => "more detail"})
-      assert Search.search(org.id, "Stable") == []
+      assert Search.search(org_owner_scope(org), "Stable") == []
     end
 
     test "delete_task/1 removes the task and its words from the estimation's search entry",
          %{org: org, epic: epic} do
       task = task_fixture(epic, %{name: "Echidnaform"})
       {:ok, _} = EstimationEngine.update_task(task, %{"name" => "Echidnaform"})
-      assert [_] = Search.search(org.id, "Echidnaform")
+      assert [_] = Search.search(org_owner_scope(org), "Echidnaform")
 
       assert {:ok, _} = EstimationEngine.delete_task(task)
 
       refute Repo.get(Task, task.id)
-      assert Search.search(org.id, "Echidnaform") == []
+      assert Search.search(org_owner_scope(org), "Echidnaform") == []
     end
 
     test "get_task!/2 is scoped to the organization; reorder_tasks/2 applies the order",

@@ -3,7 +3,7 @@ defmodule Estimate.SearchIndexTest do
 
   import Estimate.{AccountsFixtures, CRMFixtures, EstimationEngineFixtures, PortfolioFixtures}
 
-  alias Estimate.{EstimationEngine, Search}
+  alias Estimate.{CRM, EstimationEngine, Portfolio, Search}
   alias Estimate.EstimationEngine.Estimation
   alias Estimate.Portfolio.Project
   alias Estimate.Search.SearchIndex
@@ -75,7 +75,7 @@ defmodule Estimate.SearchIndexTest do
       epic = epic_fixture(estimation, %{name: "Kraken epic"})
       {:ok, _} = EstimationEngine.create_task(%{"name" => "Leviathan task", "epic_id" => epic.id})
 
-      assert [%{type: "estimation", id: id}] = Search.search(org.id, "Leviathan")
+      assert [%{type: "estimation", id: id}] = Search.search(org_owner_scope(org), "Leviathan")
       assert id == estimation.id
     end
 
@@ -130,7 +130,7 @@ defmodule Estimate.SearchIndexTest do
       assert keep.id
     end
 
-    test "remove_index_for_project/1 removes the project's estimations but not the project row or other projects' estimations",
+    test "deleting a project removes its row and its estimations' rows, not other projects'",
          %{owner: owner, org: org} do
       customer = customer_fixture(org, %{"name" => "Cust"})
       p1 = project_fixture(customer, owner, %{"name" => "P1"})
@@ -138,28 +138,26 @@ defmodule Estimate.SearchIndexTest do
       estimation_fixture(p1, %{name: "E1"})
       estimation_fixture(p2, %{name: "E2"})
 
-      assert Search.remove_index_for_project(p1.id) == :ok
+      assert {:ok, _} = Portfolio.delete_project(p1)
 
       assert index_rows(org) == [
                {"customer", "Cust"},
                {"estimation", "E2"},
-               {"project", "P1"},
                {"project", "P2"}
              ]
     end
 
-    test "remove_index_for_customer/1 removes that customer's projects and estimations, not the customer row",
+    test "deleting a customer removes its row and its projects' and estimations' rows",
          %{owner: owner, org: org} do
       gone = customer_fixture(org, %{"name" => "Gone"})
       stays = customer_fixture(org, %{"name" => "Stays"})
       estimation_fixture(project_fixture(gone, owner, %{"name" => "GP"}), %{name: "GE"})
       estimation_fixture(project_fixture(stays, owner, %{"name" => "SP"}), %{name: "SE"})
 
-      assert Search.remove_index_for_customer(gone.id) == :ok
+      assert {:ok, _} = CRM.delete_customer(gone)
 
       assert index_rows(org) ==
                [
-                 {"customer", "Gone"},
                  {"customer", "Stays"},
                  {"estimation", "SE"},
                  {"project", "SP"}
@@ -177,7 +175,7 @@ defmodule Estimate.SearchIndexTest do
 
     test "finds every entity type, each result carrying type, id, title, subtitle, path_ids and rank",
          %{org: org, customer: customer, project: project, estimation: estimation} do
-      results = Search.search(org.id, "Zymurgy")
+      results = Search.search(org_owner_scope(org), "Zymurgy")
 
       assert results |> Enum.map(& &1.type) |> Enum.sort() == [
                "customer",
@@ -196,60 +194,70 @@ defmodule Estimate.SearchIndexTest do
     end
 
     test "types filter narrows the result; an empty list does not", %{org: org} do
-      assert Search.search(org.id, "Zymurgy", types: ["project"]) |> Enum.map(& &1.type) == [
+      assert Search.search(org_owner_scope(org), "Zymurgy", types: ["project"])
+             |> Enum.map(& &1.type) == [
                "project"
              ]
 
-      assert Search.search(org.id, "Zymurgy", types: ["project", "customer"])
+      assert Search.search(org_owner_scope(org), "Zymurgy", types: ["project", "customer"])
              |> Enum.map(& &1.type)
              |> Enum.sort() ==
                ["customer", "project"]
 
-      assert length(Search.search(org.id, "Zymurgy", types: [])) == 3
-      assert Search.search(org.id, "Zymurgy", types: ["estimation"]) |> length() == 1
+      assert length(Search.search(org_owner_scope(org), "Zymurgy", types: [])) == 3
+
+      assert Search.search(org_owner_scope(org), "Zymurgy", types: ["estimation"]) |> length() ==
+               1
     end
 
     test "limit caps the number of results, 8 by default", %{org: org, owner: owner} do
-      assert length(Search.search(org.id, "Zymurgy", limit: 2)) == 2
-      assert length(Search.search(org.id, "Zymurgy", limit: 1)) == 1
+      assert length(Search.search(org_owner_scope(org), "Zymurgy", limit: 2)) == 2
+      assert length(Search.search(org_owner_scope(org), "Zymurgy", limit: 1)) == 1
 
       customer = customer_fixture(org, %{"name" => "Many"})
       for i <- 1..10, do: project_fixture(customer, owner, %{"name" => "Zymurgy extra #{i}"})
-      assert length(Search.search(org.id, "Zymurgy")) == 8
-      assert length(Search.search(org.id, "Zymurgy", limit: 20)) == 13
+      assert length(Search.search(org_owner_scope(org), "Zymurgy")) == 8
+      assert length(Search.search(org_owner_scope(org), "Zymurgy", limit: 20)) == 13
     end
 
     test "matches word prefixes, trims the query and ignores a query shorter than 2 characters",
          %{org: org} do
-      assert length(Search.search(org.id, "zymur", types: ["customer"])) == 1
-      assert length(Search.search(org.id, "   Zymurgy   ", types: ["customer"])) == 1
-      assert Search.search(org.id, "z") == []
-      assert Search.search(org.id, " z ") == []
-      assert Search.search(org.id, "") == []
+      assert length(Search.search(org_owner_scope(org), "zymur", types: ["customer"])) == 1
+
+      assert length(Search.search(org_owner_scope(org), "   Zymurgy   ", types: ["customer"])) ==
+               1
+
+      assert Search.search(org_owner_scope(org), "z") == []
+      assert Search.search(org_owner_scope(org), " z ") == []
+      assert Search.search(org_owner_scope(org), "") == []
     end
 
     test "a punctuation-only query does not raise", %{org: org} do
       # Known bug: such a query becomes the literal ts query "empty"; the fix adds the real assertion.
-      assert is_list(Search.search(org.id, "!!"))
-      assert is_list(Search.search(org.id, "--"))
+      assert is_list(Search.search(org_owner_scope(org), "!!"))
+      assert is_list(Search.search(org_owner_scope(org), "--"))
     end
 
     test "tolerates a typo through trigram similarity", %{org: org} do
-      assert [%{type: "customer"}] = Search.search(org.id, "Zymurgi Corp", types: ["customer"])
+      assert [%{type: "customer"}] =
+               Search.search(org_owner_scope(org), "Zymurgi Corp", types: ["customer"])
     end
 
     test "a very long query does not raise and still matches", %{org: org} do
       oversized = "Zymurgy" <> String.duplicate(" ", 250) <> "unmatchableword"
-      assert [%{type: "customer"}] = Search.search(org.id, oversized, types: ["customer"])
+
+      assert [%{type: "customer"}] =
+               Search.search(org_owner_scope(org), oversized, types: ["customer"])
     end
 
     test "shows no soft-deleted estimation", %{org: org, estimation: estimation} do
       {:ok, _} = EstimationEngine.soft_delete_estimation(estimation)
 
-      assert Search.search(org.id, "Zymurgy") |> Enum.map(& &1.type) |> Enum.sort() == [
-               "customer",
-               "project"
-             ]
+      assert Search.search(org_owner_scope(org), "Zymurgy") |> Enum.map(& &1.type) |> Enum.sort() ==
+               [
+                 "customer",
+                 "project"
+               ]
     end
   end
 
@@ -272,11 +280,11 @@ defmodule Estimate.SearchIndexTest do
       Repo.put_org_id(org.id)
       Repo.put_user_id(owner.id)
 
-      mine = Search.search(org.id, "Twinname")
+      mine = Search.search(org_owner_scope(org), "Twinname")
       assert mine |> Enum.map(& &1.title) |> Enum.sort() == ["Twinname Inc", "Twinname project"]
 
       # RLS also hides the other org when its id is passed explicitly
-      assert Search.search(other.id, "Twinname") == []
+      assert Search.search(org_owner_scope(other), "Twinname") == []
     end
   end
 
@@ -297,7 +305,7 @@ defmodule Estimate.SearchIndexTest do
         })
 
       Repo.delete_all(SearchIndex)
-      assert Search.search(org.id, "Rebuild") == []
+      assert Search.search(org_owner_scope(org), "Rebuild") == []
 
       assert Search.reindex_all(org.id) == :ok
 

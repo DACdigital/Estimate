@@ -6,8 +6,11 @@
 # (org/user taken from Repo.put_org_id/1 + put_user_id/1), exactly as the context
 # modules do. A bare Repo.all/1 carries no org context and must see nothing.
 
-alias Estimate.{Accounts, CRM, Portfolio, Repo}
+import Ecto.Query
+
+alias Estimate.{Accounts, CRM, Organizations, Portfolio, Repo, Search}
 alias Estimate.Portfolio.Project
+alias Estimate.Search.SearchIndex
 
 fail = fn msg ->
   IO.puts(:stderr, "PROD-SHAPE CHECK FAILED: #{msg}")
@@ -104,6 +107,65 @@ expect.(
   "org B cannot fetch A's project by id",
   nil,
   as.(b, fn -> Repo.get(Project, a.project.id) end)
+)
+
+# --- search_index: project rows follow project access --------------------------
+# A plain member of org A who collaborates on nothing. A's project row was
+# written by the app's own path (Portfolio.create_project -> Search.index_project)
+# on an estimate_app connection, so this also proves the indexer satisfies the
+# policy for its writer.
+{:ok, a_member} =
+  Accounts.register_user(%{
+    email: "A-member-#{suffix}@prodshape.invalid",
+    name: "Org A member",
+    password: "prodshape-pw-#{suffix}"
+  })
+
+{:ok, _} =
+  Organizations.create_membership(%{
+    user_id: a_member.id,
+    organization_id: a.org.id,
+    role: "member"
+  })
+
+a_plain = %{org: a.org, user: a_member}
+
+index_rows = fn who ->
+  as.(who, fn ->
+    from(s in SearchIndex, select: {s.searchable_type, s.searchable_id})
+    |> Repo.all()
+    |> Enum.sort()
+  end)
+end
+
+project_rows = fn rows -> for {type, _} = row <- rows, type != "customer", do: row end
+
+expect.(
+  "org A owner sees A's project row in search_index",
+  [{"project", a.project.id}],
+  project_rows.(index_rows.(a))
+)
+
+expect.(
+  "org A plain non-collaborator sees no project/estimation rows in search_index",
+  [],
+  project_rows.(index_rows.(a_plain))
+)
+
+expect.(
+  "org A plain non-collaborator still sees A's customer row",
+  true,
+  Enum.any?(index_rows.(a_plain), fn {type, _} -> type == "customer" end)
+)
+
+expect.(
+  "org A plain non-collaborator's Search.search finds no project",
+  [],
+  as.(a_plain, fn ->
+    %{org_id: a.org.id, user_id: a_member.id, role: "member"}
+    |> Search.search("Project A")
+    |> Enum.reject(&(&1.type == "customer"))
+  end)
 )
 
 # No org context at all: a bare query on an estimate_app connection sees nothing.

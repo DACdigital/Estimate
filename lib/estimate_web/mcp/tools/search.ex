@@ -22,8 +22,9 @@ defmodule EstimateWeb.MCP.Tools.Search do
           types -> [types: types]
         end
 
-    Read.list(frame, fn %{org_id: org_id} ->
-      results = Estimate.Search.search(org_id, params.query, opts)
+    Read.list(frame, fn %{org_id: org_id, user_id: user_id, role: role} ->
+      scope = %{org_id: org_id, user_id: user_id, role: role}
+      results = Estimate.Search.search(scope, params.query, opts)
       %{results: Enum.map(results, &Serializers.search_hit/1)}
     end)
   end
