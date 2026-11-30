@@ -4,6 +4,7 @@ defmodule Estimate.EstimationEngine.Copy do
   alias Estimate.EstimationEngine.{Epic, Estimation, EstimationRole, Task, TaskEstimate}
   alias Estimate.EstimationEngine.Estimations
   alias Estimate.Repo
+  alias Estimate.Search
 
   @dialyzer :no_opaque
 
@@ -31,7 +32,8 @@ defmodule Estimate.EstimationEngine.Copy do
             qa_overhead: old_role.qa_overhead,
             risk_buffer: old_role.risk_buffer,
             position: old_role.position,
-            estimation_id: new_estimation.id
+            estimation_id: new_estimation.id,
+            project_role_id: carried_project_role_id(old_role, estimation, new_estimation)
           })
         end)
         |> case do
@@ -49,13 +51,22 @@ defmodule Estimate.EstimationEngine.Copy do
       |> Repo.transaction()
       |> case do
         {:ok, %{estimation: estimation}} ->
-          {:ok, Estimations.get_estimation!(estimation.id, org_id)}
+          copy = Estimations.get_estimation!(estimation.id, org_id)
+          Search.index_estimation(Repo.preload(copy, [project: :customer], force: true))
+          {:ok, copy}
 
         {:error, _op, changeset, _} ->
           {:error, changeset}
       end
     end)
   end
+
+  # The link to the project role it came from is only meaningful inside that
+  # project; a copy into another project must not point at the other project's role.
+  defp carried_project_role_id(old_role, %{project_id: same}, %{project_id: same}),
+    do: old_role.project_role_id
+
+  defp carried_project_role_id(_old_role, _source, _copy), do: nil
 
   defp copy_epics_with_estimates(epics, estimation_id, role_mapping) do
     with {:ok, new_epics} <-
@@ -84,6 +95,7 @@ defmodule Estimate.EstimationEngine.Copy do
                name: old_task.name,
                description: old_task.description,
                position: old_task.position,
+               priority: old_task.priority,
                epic_id: epic_id
              })
            end),
