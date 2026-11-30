@@ -343,4 +343,27 @@ defmodule Estimate.TemplatesContextTest do
       assert Repo.aggregate(EstimationTemplateEpic, :count) == 0
     end
   end
+
+  describe "template task name limit" do
+    test "255 characters are stored, 256 are a field error (the column is varchar(255))",
+         %{org: org} do
+      template = template_fixture(org)
+      epic = epic!(template, "E", 0)
+      attrs = fn name -> %{"name" => name, "estimation_template_epic_id" => epic.id} end
+
+      assert {:ok, task} = Templates.create_template_task(attrs.(String.duplicate("ż", 255)))
+      assert String.length(Repo.get!(EstimationTemplateTask, task.id).name) == 255
+
+      assert {:error, changeset} =
+               Templates.create_template_task(attrs.(String.duplicate("ż", 256)))
+
+      assert %{name: [_]} = errors_on(changeset)
+
+      assert {:error, changeset} =
+               Templates.update_template_task(task, %{"name" => String.duplicate("n", 256)})
+
+      assert %{name: [_]} = errors_on(changeset)
+      assert String.length(Repo.get!(EstimationTemplateTask, task.id).name) == 255
+    end
+  end
 end

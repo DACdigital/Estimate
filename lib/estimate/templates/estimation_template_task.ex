@@ -22,7 +22,7 @@ defmodule Estimate.Templates.EstimationTemplateTask do
     task
     |> cast(attrs, [:name, :description, :position, :priority, :estimation_template_epic_id])
     |> validate_required([:estimation_template_epic_id])
-    |> ChangesetHelpers.validate_name(500)
+    |> ChangesetHelpers.validate_name(Estimate.EstimationEngine.Task.max_name_length())
     |> validate_inclusion(:priority, @priorities)
   end
 
