@@ -98,6 +98,28 @@ Backlog noted during 5B (not in this batch): RLS policy for `join_requests` (org
 
 Backlog noted during 5A (not in this batch): `anubis_mcp` 1.14 upgrade; SMTP TLS certificate verification in `Mailer.deliver_with_org_smtp/2`; `EstimatorLive.Helpers` still duplicates `format_rate` / `parse_decimal` from `Format`.
 
+### 5C as built (merged local main, 2026-11-30) — 1076 tests, coverage 80.62%
+
+| # | Item | Outcome |
+|---|---|---|
+| 1 | OAuth `client_id` indexes | done (migration; plain-owner safe) |
+| 2 | `position` on create | done — context create functions append (max + 1) when no position is given; MCP add tools and the web add-epic/add-task/add-role paths use it |
+| 3 | LiveView event safety | done — `EstimateWeb.SafeEvents` wraps every `handle_event/3`; only a web-layer head mismatch on the client's raw params is logged (module, event, failing head, capped key names; never values) and ignored; everything else re-raised |
+| 4 | `validate_name/2` in Customer/Project | done |
+| 5 | Role select after a refused change | done — form re-keyed only on refusal |
+| 6 | Reassignment target lock | done, extended to one lock order everywhere: **membership rows before project-collaborator rows, `ORDER BY id`** (`delete_membership/2`, `leave_organization/2`, ownership transfer, `Portfolio.add_collaborator/3` with `FOR SHARE`) |
+| 7 | Leftover collaborator rows | partial by ruling — MCP `remove_project_member` can remove a collaborator who is no longer an org member; the add-vs-remove race that created such rows is closed; **no data migration** (production data not visible; a blind delete could strip a last owner). Run a read-only orphan count on production. |
+| 8 | Consent screen client identity | verified, no change — heading uses the redirect host; the self-declared name appears only as "An app calling itself …" |
+| 9 | Rotation version guard | verified, no change — guard and test already present |
+| 10 | Flaky 2FA test | done — cause confirmed (30-second period rollover; production has no grace window), fixed on the test side |
+| 11 | AI model cache never hit | done — within the lifetime of the process that owns the ETS table (see backlog) |
+| 12 | SMTP failure flash | done — `Mailer.describe_error/1` readable causes, raw reason logged |
+| 13 | Unscoped `get_join_request!/1` | removed |
+
+Behaviour changes worth knowing: removing a member whose row is already gone returns "This member was already removed" instead of raising; new epics/tasks/roles are appended instead of landing at position 0.
+
+Backlog noted during 5C: long-lived owner for the OpenRouter model-cache ETS table (today owned by the first LiveView; two views creating it at once can raise); log the SMTP reason in `members/invites.ex`; `delete_project` vs reassignment-upsert lock interplay; template-editor positions still `length`-based; behavioural LiveComponent test for SafeEvents (moved into 5D Task 8).
+
 ## 5D — coverage
 
 - Targets: ≥ 92% total; no module under 75% outside the ignore list; 100% on the security list — `Estimate.Encryption`, `Estimate.Encryption.Rotation`, `Estimate.Accounts.Totp`, `Estimate.Accounts.UserToken`, `EstimateWeb.UserAuth`, `EstimateWeb.OrgAuth`, `EstimateWeb.UserLive.TotpVerification`, `EstimateWeb.GoogleAuthController`, the OAuth authorize/token controllers and `EstimateWeb.OAuthAuthorizeHTML`, `Estimate.MCP.OAuth.*`, `EstimateWeb.MCP.Authz`, `EstimateWeb.MCP.Scope`, `EstimateWeb.MCP.Write`, `EstimateWeb.MCP.Read`, `EstimateWeb.ProjectLive.Show.Authz`, and the RLS functions of `Estimate.Repo`. A line that genuinely cannot be reached in test is listed with its reason instead of being covered by a fake test.
