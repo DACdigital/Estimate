@@ -16,6 +16,8 @@ defmodule Estimate.Encryption do
   alias Plug.Crypto.KeyGenerator
 
   @aad "estimate-encryption"
+  @nonce_size 12
+  @tag_size 16
   @term {__MODULE__, :ring}
 
   @spec load_keys() :: :ok
@@ -42,7 +44,7 @@ defmodule Estimate.Encryption do
   def encrypt(plaintext) when is_binary(plaintext) do
     version = current_version()
     key = Map.fetch!(ring(), version)
-    nonce = :crypto.strong_rand_bytes(12)
+    nonce = :crypto.strong_rand_bytes(@nonce_size)
     {ct, tag} = :crypto.crypto_one_time_aead(:aes_256_gcm, key, nonce, plaintext, @aad, true)
     {:ok, nonce, ct <> tag, version}
   end
@@ -57,20 +59,32 @@ defmodule Estimate.Encryption do
         {:error, :unknown_key_version}
 
       {:ok, key} ->
-        {ct, tag} = :erlang.split_binary(ct_with_tag, byte_size(ct_with_tag) - 16)
-
-        case :crypto.crypto_one_time_aead(:aes_256_gcm, key, nonce, ct, @aad, tag, false) do
-          pt when is_binary(pt) ->
-            {:ok, pt}
-
-          :error ->
-            log_decrypt_failure(:decrypt_failed, version)
-            {:error, :decrypt_failed}
-        end
+        decrypt_with_key(key, nonce, ct_with_tag, version)
     end
   end
 
   def decrypt(_, _, _), do: {:error, :decrypt_failed}
+
+  # A damaged row (empty/short ciphertext, wrong-size nonce) is an ordinary failure, not a
+  # crash: :crypto raises on a bad IV length and a short binary cannot be split.
+  defp decrypt_with_key(key, <<_::binary-size(@nonce_size)>> = nonce, ct_with_tag, version)
+       when byte_size(ct_with_tag) >= @tag_size do
+    {ct, tag} = :erlang.split_binary(ct_with_tag, byte_size(ct_with_tag) - @tag_size)
+
+    case :crypto.crypto_one_time_aead(:aes_256_gcm, key, nonce, ct, @aad, tag, false) do
+      pt when is_binary(pt) ->
+        {:ok, pt}
+
+      :error ->
+        log_decrypt_failure(:decrypt_failed, version)
+        {:error, :decrypt_failed}
+    end
+  end
+
+  defp decrypt_with_key(_key, _nonce, _ct_with_tag, version) do
+    log_decrypt_failure(:decrypt_failed, version)
+    {:error, :decrypt_failed}
+  end
 
   defp log_decrypt_failure(reason, version) do
     Logger.error("encryption: decrypt failed (#{reason}) for key v#{version}")

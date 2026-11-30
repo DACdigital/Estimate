@@ -52,6 +52,33 @@ defmodule Estimate.EncryptionRotationTest do
              Rotation.run()
   end
 
+  test "a row with a truncated ciphertext or empty nonce is failed; the next row is still rotated" do
+    %{user: good_user} = user_with_totp_fixture()
+    %{user: short_user} = user_with_totp_fixture()
+    %{user: no_nonce_user} = user_with_totp_fixture()
+
+    {1, _} =
+      Repo.update_all(from(u in User, where: u.id == ^short_user.id),
+        set: [encrypted_totp_secret: <<1, 2, 3>>]
+      )
+
+    {1, _} =
+      Repo.update_all(from(u in User, where: u.id == ^no_nonce_user.id),
+        set: [totp_secret_nonce: <<>>]
+      )
+
+    Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+    Encryption.load_keys()
+
+    capture_log(fn ->
+      assert %{users: 1, users_failed: 2} = Rotation.run()
+    end)
+
+    assert Estimate.Accounts.get_user!(good_user.id).totp_key_version == 2
+    assert Estimate.Accounts.get_user!(short_user.id).totp_key_version == 1
+    assert Estimate.Accounts.get_user!(no_nonce_user.id).totp_key_version == 1
+  end
+
   test "a row with corrupt ciphertext is reported failed and does not stop the run" do
     %{user: good_user, secret: good_secret} = user_with_totp_fixture()
     %{user: bad_user} = user_with_totp_fixture()

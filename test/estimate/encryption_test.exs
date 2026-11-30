@@ -222,6 +222,52 @@ defmodule Estimate.EncryptionTest do
     assert {:ok, ^text} = Encryption.decrypt(n, ct, 1)
   end
 
+  describe "corrupt input never raises" do
+    for {label, nonce_size, ct_size} <- [
+          {"empty ciphertext", 12, 0},
+          {"3-byte ciphertext", 12, 3},
+          {"15-byte ciphertext (shorter than the GCM tag)", 12, 15},
+          {"empty nonce", 0, 32},
+          {"5-byte nonce", 5, 32},
+          {"13-byte nonce", 13, 32}
+        ] do
+      test "#{label} is {:error, :decrypt_failed}, on v1 and v2 keys" do
+        for key <- [nil, @v2] do
+          set_key(key)
+          Encryption.load_keys()
+          version = Encryption.current_version()
+
+          capture_log(fn ->
+            assert {:error, :decrypt_failed} =
+                     Encryption.decrypt(
+                       :binary.copy(<<7>>, unquote(nonce_size)),
+                       :binary.copy(<<9>>, unquote(ct_size)),
+                       version
+                     )
+          end)
+        end
+      end
+    end
+
+    test "failure is logged with version and reason only" do
+      set_key(nil)
+      Encryption.load_keys()
+
+      log = capture_log(fn -> Encryption.decrypt(<<>>, <<1, 2, 3>>, 1) end)
+
+      assert log =~ "encryption: decrypt failed (decrypt_failed) for key v1"
+    end
+
+    test "valid round-trip still works for v1 and v2" do
+      for key <- [nil, @v2] do
+        set_key(key)
+        Encryption.load_keys()
+        {:ok, n, ct, version} = Encryption.encrypt("round-trip")
+        assert {:ok, "round-trip"} = Encryption.decrypt(n, ct, version)
+      end
+    end
+  end
+
   test "a nonce of the wrong (non-empty) length is a plain :decrypt_failed" do
     set_key(nil)
     Encryption.load_keys()
