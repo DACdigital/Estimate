@@ -88,15 +88,21 @@ Rejected: a generic epic/task outline editor shared with the estimator — diffe
 
 ---
 
-## 4D — MCP tools (24 files, 1130 lines; behaviour-preserving)
+## 4D — MCP tools (29 files after 4E; behaviour-preserving)
+
+*Amended 2026-11-30 (after 4E): covers the five project-access tools; param helpers move to a new `Params` module; `edit_gate` gains a `:project` kind; project check loses its preloads.*
 
 - **D1** `EstimateWeb.MCP.Read`:
-  - `fetch(frame, not_found_label, fun)` — `Scope.fetch/2` + `{:ok, map} → Response.json(Response.tool(), map)`, `{:error, :not_found} → Response.error(Response.tool(), not_found_label)`; returns `{:reply, resp, frame}`. `fun` returns the ready JSON map (tools move their serialization into `fun`).
-  - `list(frame, fun)` — `Scope.with_scope/2` + `Response.json`. 
-  - Adopted by every read tool (`get_*`, `list_*`, `search`); entity-specific messages (`"customer not found"`, `"project not found"`, …) preserved verbatim.
-- **D2** `EstimateWeb.MCP.Authz.edit_gate(kind, id) :: (claims -> :ok | {:error, _})` = the closure `fn claims -> with {:ok, pid} <- project_id_for(kind, id, claims.org_id), do: require_can_edit_project(pid, claims) end`; adopted by the eight write tools that spell it out: `add_task`, `add_estimation_role`, `add_epic`, `set_task_effort`, `update_epic`, `update_estimation_role`, `update_task`, `update_estimation`.
-- **D3** `EstimateWeb.MCP.Serializers.attrs(params, keys)` = `params |> Map.take(keys) |> Map.new(fn {k, v} -> {to_string(k), v} end)`; adopted where the idiom appears (`update_epic`, `update_task`, `update_customer`, `update_project`, `update_estimation`).
-- Gate: existing MCP tests (`test/estimate_web/mcp/**`, incl. `catalog_test`) unchanged; add `read_test.exs` for `Read.fetch/3` + `Read.list/2` (found / not found / CastError). Target ≈ 850 lines total under `tools/`.
+  - `fetch(frame, not_found_label, fun)` — `Scope.fetch/2`; `fun` returns the ready JSON map (tools move their serialization into `fun`) or `{:error, :not_found}`. Map → `Response.json(Response.tool(), map)`; `{:error, :not_found}` / `Ecto.NoResultsError` / `Ecto.Query.CastError` → `Response.error(Response.tool(), not_found_label)`; returns `{:reply, resp, frame}`.
+  - `list(frame, fun)` — `Scope.with_scope/2` + `Response.json`.
+  - Adopted by every read tool (13: `get_*`, `list_*` incl. `list_organization_members` and `list_project_members`, `search`); entity-specific messages (`"customer not found"`, `"project not found"`, …) preserved verbatim.
+- **D2** `EstimateWeb.MCP.Authz.edit_gate(kind, id) :: (claims -> :ok | {:error, _})` = the closure `fn claims -> with {:ok, pid} <- project_id_for(kind, id, claims.org_id), do: require_can_edit_project(pid, claims) end`, `kind in [:project, :estimation, :epic, :role, :task]`; adopted by the ten write tools that spell it out: `add_task`, `add_estimation_role`, `add_epic`, `set_task_effort`, `update_epic`, `update_estimation_role`, `update_task`, `update_estimation`, `update_project`, `create_estimation`.
+  - `project_id_for(:project, id, org_id)` uses new `Portfolio.project_in_org?/2` (`Repo.exists?`, same `where` as `get_project!/2`, org context); `ensure_project/2` delegates to it — no more three preload queries per project-gated call (4E follow-up). `manage_gate/1` unchanged.
+- **D3** `EstimateWeb.MCP.Params` (tool params → context attrs; not `Serializers`, which is structs → JSON):
+  - `attrs(params, keys)` = `params |> Map.take(keys) |> Map.new(fn {k, v} -> {to_string(k), v} end)`; adopted in `update_epic`, `update_task`, `update_customer`, `update_project`, `update_estimation`.
+  - `currency_change(params, org_id, attr_key)` — replaces three private copies (`update_customer` → `"default_currency_id"`; `update_estimation`, `update_project` → `"currency_id"`).
+  - `num(n)` — whole-number float → integer; replaces five private copies (`add_estimation_role`, `update_estimation_role`, `create_estimation`, `add_task`, `set_task_effort`).
+- Gate: existing MCP tests (`test/estimate_web/mcp/**`, incl. `catalog_test`, and `mcp_server_integration_test.exs`) pass unmodified; new `read_test.exs` (found / not found / CastError), `params_test.exs`, `project_in_org_test.exs` (incl. app-role RLS case), `authz_test.exs` additions for `edit_gate/2`.
 
 ---
 
