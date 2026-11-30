@@ -3,7 +3,7 @@ defmodule EstimateWeb.MCP.Tools.CreateProject do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Estimate.Portfolio
+  alias Estimate.{CRM, Portfolio}
   alias EstimateWeb.MCP.{Serializers, Write}
 
   schema do
@@ -20,7 +20,8 @@ defmodule EstimateWeb.MCP.Tools.CreateProject do
   @impl true
   def execute(params, frame) do
     Write.execute(frame, fn _claims -> :ok end, fn %{org_id: org_id, user_id: user_id} ->
-      with {:ok, currency_id} <- Write.resolve_currency(params[:currency], org_id),
+      with {:ok, _customer} <- find_customer(params.customer_id, org_id),
+           {:ok, currency_id} <- Write.resolve_currency(params[:currency], org_id),
            {:ok, project} <-
              Portfolio.create_project(
                attrs(params, currency_id),
@@ -33,6 +34,15 @@ defmodule EstimateWeb.MCP.Tools.CreateProject do
          |> Map.put(:url, Serializers.project_url(org_id, project.id))}
       end
     end)
+  end
+
+  # Portfolio.create_project/4 reports a bad customer id as a form error; an MCP
+  # client keeps the uniform "not found" for unknown, foreign and malformed ids.
+  defp find_customer(id, org_id) do
+    case CRM.get_customer(id, org_id) do
+      nil -> {:error, :not_found}
+      customer -> {:ok, customer}
+    end
   end
 
   defp attrs(params, currency_id) do

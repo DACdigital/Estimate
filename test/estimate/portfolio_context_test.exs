@@ -300,14 +300,15 @@ defmodule Estimate.PortfolioContextTest do
       assert Repo.aggregate(ProjectCollaborator, :count) == collaborators_before
     end
 
-    test "a customer of another organization is not found", ctx do
+    test "a customer of another organization is refused with a customer_id error", ctx do
       %{org: org, owner: owner} = ctx
       %{organization: other_org} = user_with_organization_fixture()
       foreign_customer = customer_fixture(other_org)
 
-      assert_raise Ecto.NoResultsError, fn ->
-        Portfolio.create_project(%{"name" => "X"}, foreign_customer.id, owner.id, org.id)
-      end
+      assert {:error, changeset} =
+               Portfolio.create_project(%{"name" => "X"}, foreign_customer.id, owner.id, org.id)
+
+      assert %{customer_id: ["does not belong to this organization"]} = errors_on(changeset)
     end
 
     test "invalid attributes return the changeset", ctx do

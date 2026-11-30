@@ -286,19 +286,21 @@ defmodule EstimateWeb.ProjectLive.IndexFormsTest do
       assert project_names(ctx.org, ctx.owner, "owner") == ["First"]
     end
 
-    @tag capture_log: true
-    test "a customer of another organization raises and creates nothing", ctx do
+    test "a customer of another organization is refused with a field error and creates nothing",
+         ctx do
       %{organization: other} = user_with_organization_fixture()
       foreign = customer_fixture(other)
       lv = mount_as(ctx.conn, ctx.owner, projects_path(ctx.org) <> "/new")
-      Process.flag(:trap_exit, true)
 
-      assert {{%Ecto.NoResultsError{}, _}, _} =
-               catch_exit(
-                 render_submit(lv, "save", %{
-                   "project" => %{"customer_id" => foreign.id, "name" => "Cross-org"}
-                 })
-               )
+      render_submit(lv, "save", %{
+        "project" => %{"customer_id" => foreign.id, "name" => "Cross-org"}
+      })
+
+      assert has_element?(
+               lv,
+               "#project_customer_id-errors",
+               "does not belong to this organization"
+             )
 
       assert Repo.without_rls(fn -> Repo.all(Project) end) == []
     end

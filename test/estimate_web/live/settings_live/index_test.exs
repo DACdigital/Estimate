@@ -5,7 +5,7 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
   import Estimate.AccountsFixtures
   import Estimate.PortfolioFixtures
 
-  alias Estimate.Accounts.Membership
+  alias Estimate.Accounts.{Membership, Organization}
   alias Estimate.Organizations
   alias Estimate.Repo
 
@@ -51,7 +51,7 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
 
   describe "organization name length hint" do
     test "the hint states the limit the validation enforces", %{conn: conn, org: org} do
-      max = Estimate.Accounts.Organization.name_max_length()
+      max = Organization.name_max_length()
       {:ok, lv, _} = live(conn, settings_path(org))
 
       assert has_element?(lv, "#org-name-hint", "#{max} characters at maximum")
@@ -70,7 +70,7 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
     end
 
     test "the limit is 100 (not the 32 the hint used to claim)" do
-      assert Estimate.Accounts.Organization.name_max_length() == 100
+      assert Organization.name_max_length() == 100
     end
   end
 

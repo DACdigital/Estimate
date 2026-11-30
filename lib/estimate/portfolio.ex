@@ -177,53 +177,75 @@ defmodule Estimate.Portfolio do
   """
   def create_project(attrs, customer_id, user_id, org_id) do
     Repo.ensure_org_context(fn ->
-      attrs = maybe_inherit_currency(attrs, customer_id, org_id)
-      customer = CRM.get_customer!(customer_id, org_id)
-
-      Ecto.Multi.new()
-      |> Ecto.Multi.insert(:project, fn _ ->
-        %Project{}
-        |> Project.changeset(Map.put(attrs, "customer_id", customer_id))
-        # customer already verified by CRM.get_customer!/2 above
-        |> ChangesetHelpers.validate_org_reference(:currency_id, Currency, org_id)
-      end)
-      |> Ecto.Multi.insert(:collaborator, fn %{project: project} ->
-        ProjectCollaborator.changeset(%ProjectCollaborator{}, %{
-          project_id: project.id,
-          user_id: user_id,
-          role: "owner"
-        })
-      end)
-      |> Ecto.Multi.run(:roles, fn _repo, %{project: project} ->
-        case copy_roles_from_templates(project, customer.organization_id) do
-          :ok -> {:ok, :copied}
-          {:error, changeset} -> {:error, changeset}
-        end
-      end)
-      |> Repo.transaction()
-      |> case do
-        {:ok, %{project: project}} ->
-          project = Repo.preload(project, [:customer, :currency, :roles])
-          Search.index_project(project)
-          {:ok, project}
-
-        {:error, _op, changeset, _} ->
-          {:error, changeset}
+      case CRM.get_customer(customer_id, org_id) do
+        nil -> {:error, customer_error_changeset(attrs, customer_id)}
+        customer -> insert_project(attrs, customer, user_id, org_id)
       end
     end)
   end
 
-  defp maybe_inherit_currency(attrs, customer_id, org_id) do
+  # An empty, malformed, unknown or foreign customer id is a validation error on
+  # the form's customer field, next to whatever else is wrong with the input.
+  defp customer_error_changeset(attrs, customer_id) do
+    changeset = Project.changeset(%Project{}, Map.put(attrs, "customer_id", customer_id))
+
+    changeset =
+      if customer_id in [nil, ""] do
+        changeset
+      else
+        Ecto.Changeset.add_error(changeset, :customer_id, customer_error(customer_id))
+      end
+
+    %{changeset | action: :insert}
+  end
+
+  defp customer_error(customer_id) do
+    case Ecto.UUID.cast(customer_id) do
+      {:ok, _} -> "does not belong to this organization"
+      :error -> "is invalid"
+    end
+  end
+
+  defp insert_project(attrs, customer, user_id, org_id) do
+    attrs = maybe_inherit_currency(attrs, customer)
+
+    Ecto.Multi.new()
+    |> Ecto.Multi.insert(:project, fn _ ->
+      %Project{}
+      |> Project.changeset(Map.put(attrs, "customer_id", customer.id))
+      # the customer is already known to belong to org_id (CRM.get_customer/2)
+      |> ChangesetHelpers.validate_org_reference(:currency_id, Currency, org_id)
+    end)
+    |> Ecto.Multi.insert(:collaborator, fn %{project: project} ->
+      ProjectCollaborator.changeset(%ProjectCollaborator{}, %{
+        project_id: project.id,
+        user_id: user_id,
+        role: "owner"
+      })
+    end)
+    |> Ecto.Multi.run(:roles, fn _repo, %{project: project} ->
+      case copy_roles_from_templates(project, customer.organization_id) do
+        :ok -> {:ok, :copied}
+        {:error, changeset} -> {:error, changeset}
+      end
+    end)
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{project: project}} ->
+        project = Repo.preload(project, [:customer, :currency, :roles])
+        Search.index_project(project)
+        {:ok, project}
+
+      {:error, _op, changeset, _} ->
+        {:error, changeset}
+    end
+  end
+
+  defp maybe_inherit_currency(attrs, customer) do
     currency_id = attrs["currency_id"] || attrs[:currency_id]
 
-    if is_nil(currency_id) or currency_id == "" do
-      case CRM.get_customer!(customer_id, org_id) do
-        %{default_currency_id: cid} when not is_nil(cid) ->
-          Map.put(attrs, "currency_id", cid)
-
-        _ ->
-          attrs
-      end
+    if (is_nil(currency_id) or currency_id == "") and not is_nil(customer.default_currency_id) do
+      Map.put(attrs, "currency_id", customer.default_currency_id)
     else
       attrs
     end

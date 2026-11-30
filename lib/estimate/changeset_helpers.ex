@@ -9,17 +9,41 @@ defmodule Estimate.ChangesetHelpers do
 
   @doc """
   Adds an error on `field` when the changed value does not reference a row of
-  `schema` owned by `org_id`. Skips when the field is unchanged or nil.
-  Runs inside the caller's RLS context: a row hidden by RLS also fails.
+  `schema` owned by `org_id` ("does not belong to this organization"), or is not
+  a UUID at all ("is invalid" — a `:binary_id` field casts any string, so a
+  forged value would otherwise blow up in the query). Skips when the field is
+  unchanged or nil. Runs inside the caller's RLS context: a row hidden by RLS
+  also fails.
   """
   @spec validate_org_reference(Ecto.Changeset.t(), atom(), module(), Ecto.UUID.t()) ::
           Ecto.Changeset.t()
   def validate_org_reference(changeset, field, schema, org_id) do
     validate_change(changeset, field, fn ^field, id ->
-      exists? =
-        Repo.exists?(from(r in schema, where: r.id == ^id and r.organization_id == ^org_id))
+      case Ecto.UUID.cast(id) do
+        {:ok, uuid} ->
+          exists? =
+            Repo.exists?(from(r in schema, where: r.id == ^uuid and r.organization_id == ^org_id))
 
-      if exists?, do: [], else: [{field, "does not belong to this organization"}]
+          if exists?, do: [], else: [{field, "does not belong to this organization"}]
+
+        :error ->
+          [{field, "is invalid"}]
+      end
+    end)
+  end
+
+  @doc """
+  Adds "is invalid" on `field` when its changed value is not a UUID (a
+  `:binary_id` field casts any string and only fails when it reaches the
+  database). Skips an unchanged or nil field.
+  """
+  @spec validate_uuid(Ecto.Changeset.t(), atom()) :: Ecto.Changeset.t()
+  def validate_uuid(changeset, field) do
+    validate_change(changeset, field, fn ^field, value ->
+      case Ecto.UUID.cast(value) do
+        {:ok, _} -> []
+        :error -> [{field, "is invalid"}]
+      end
     end)
   end
 

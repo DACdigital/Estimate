@@ -71,7 +71,10 @@ defmodule Estimate.EstimationEngine.Helpers do
 
       multi =
         Ecto.Multi.new()
-        |> Ecto.Multi.insert(:estimation, Estimation.changeset(%Estimation{}, attrs))
+        |> Ecto.Multi.insert(
+          :estimation,
+          %Estimation{} |> Estimation.changeset(attrs) |> validate_currency_in_project_org()
+        )
         |> Ecto.Multi.run(:roles, fn _repo, %{estimation: estimation} ->
           roles_fn.(estimation)
         end)
@@ -97,5 +100,31 @@ defmodule Estimate.EstimationEngine.Helpers do
           {:error, changeset}
       end
     end)
+  end
+
+  # The estimation's organization is its project's (a trigger sets the column on
+  # insert), so a currency of another organization is refused like on update.
+  # A malformed id is already an "is invalid" error from the changeset.
+  defp validate_currency_in_project_org(changeset) do
+    project_id = Ecto.Changeset.get_field(changeset, :project_id)
+
+    with [] <- Keyword.get_values(changeset.errors, :currency_id),
+         {:ok, project_id} <- Ecto.UUID.cast(project_id),
+         org_id when not is_nil(org_id) <-
+           Estimate.Repo.one(
+             Ecto.Query.from(p in Estimate.Portfolio.Project,
+               where: p.id == ^project_id,
+               select: p.organization_id
+             )
+           ) do
+      Estimate.ChangesetHelpers.validate_org_reference(
+        changeset,
+        :currency_id,
+        Estimate.Accounts.Currency,
+        org_id
+      )
+    else
+      _ -> changeset
+    end
   end
 end

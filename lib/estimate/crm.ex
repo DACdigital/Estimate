@@ -49,6 +49,19 @@ defmodule Estimate.CRM do
     end)
   end
 
+  @doc "The organization's customer with this id, or `nil` (unknown, foreign, empty or malformed id)."
+  def get_customer(id, org_id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.ensure_org_context(fn ->
+          Repo.one(from(c in Customer, where: c.id == ^uuid and c.organization_id == ^org_id))
+        end)
+
+      :error ->
+        nil
+    end
+  end
+
   def create_customer(org_id, attrs) do
     Repo.ensure_org_context(fn ->
       result =

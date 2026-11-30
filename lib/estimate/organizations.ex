@@ -828,10 +828,12 @@ defmodule Estimate.Organizations do
 
   @doc "The organization's join request with this id, or `nil` (unknown, foreign or malformed id)."
   def get_join_request(id, org_id) do
-    with {:ok, uuid} <- Ecto.UUID.cast(id) do
-      Repo.one(from(jr in JoinRequest, where: jr.id == ^uuid and jr.organization_id == ^org_id))
-    else
-      :error -> nil
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.one(from(jr in JoinRequest, where: jr.id == ^uuid and jr.organization_id == ^org_id))
+
+      :error ->
+        nil
     end
   end
 
