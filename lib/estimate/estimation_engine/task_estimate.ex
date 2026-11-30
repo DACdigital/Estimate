@@ -15,13 +15,13 @@ defmodule Estimate.EstimationEngine.TaskEstimate do
     estimate
     |> cast(attrs, [:hours, :task_id, :estimation_role_id])
     |> validate_required([:task_id, :estimation_role_id])
-    |> validate_number(:hours, greater_than_or_equal_to: 0)
+    |> validate_number(:hours, greater_than_or_equal_to: 0, less_than: 1_000_000)
     |> unique_constraint([:task_id, :estimation_role_id])
   end
 
   def update_changeset(estimate, attrs) do
     estimate
     |> cast(attrs, [:hours])
-    |> validate_number(:hours, greater_than_or_equal_to: 0)
+    |> validate_number(:hours, greater_than_or_equal_to: 0, less_than: 1_000_000)
   end
 end

@@ -447,7 +447,7 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimatorModals do
   defp format_number(nil), do: ""
 
   defp format_number(%Decimal{} = d) do
-    if Decimal.equal?(d, Decimal.round(d, 0)),
+    if Decimal.integer?(d),
       do: Decimal.to_integer(d) |> to_string(),
       else: Decimal.to_string(d)
   end

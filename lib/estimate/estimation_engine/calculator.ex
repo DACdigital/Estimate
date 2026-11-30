@@ -245,7 +245,7 @@ defmodule Estimate.EstimationEngine.Calculator do
       |> Decimal.add(Decimal.div(role.risk_buffer || Decimal.new(0), 100))
 
     Decimal.mult(role.hourly_rate, overhead_multiplier)
-    |> Decimal.round(0)
+    |> Estimate.SafeDecimal.round(0)
   end
 
   def roles_with_all_in_rates(roles) do
@@ -276,7 +276,7 @@ defmodule Estimate.EstimationEngine.Calculator do
       total_overhead
       |> Decimal.div(total_base)
       |> Decimal.mult(100)
-      |> Decimal.round(1)
+      |> Estimate.SafeDecimal.round(1)
     end
   end
 end

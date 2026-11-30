@@ -1,6 +1,7 @@
 defmodule EstimateWeb.MCP.Tools.SetTaskEffortTest do
   use Estimate.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Estimate.{AccountsFixtures, PortfolioFixtures, EstimationEngineFixtures, MCPFixtures}
   import Estimate.MCPTestHelpers
   alias Anubis.Server.Response
@@ -52,6 +53,33 @@ defmodule EstimateWeb.MCP.Tools.SetTaskEffortTest do
 
     refute resp.isError
     assert json_content(resp)["role_id"] == be.id
+  end
+
+  test "absurd hours (1.0e31) → tool error with the changeset text; stored hours unchanged", %{
+    owner: owner,
+    org: org,
+    task: task
+  } do
+    assert {:reply, ok, _} =
+             SetTaskEffort.execute(%{task_id: task.id, role: "BE", hours: 5.0}, frame(owner, org))
+
+    refute ok.isError
+
+    assert {:reply, %Response{isError: true} = resp, _} =
+             SetTaskEffort.execute(
+               %{task_id: task.id, role: "BE", hours: 1.0e31},
+               frame(owner, org)
+             )
+
+    assert json_error(resp) =~ "hours"
+    assert json_error(resp) =~ "less than"
+
+    assert [%{hours: hours}] =
+             Estimate.Repo.all(
+               from te in Estimate.EstimationEngine.TaskEstimate, where: te.task_id == ^task.id
+             )
+
+    assert Decimal.equal?(hours, 5)
   end
 
   test "unknown role → error", %{owner: owner, org: org, task: task} do

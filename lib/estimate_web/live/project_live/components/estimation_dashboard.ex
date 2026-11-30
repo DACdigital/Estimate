@@ -429,7 +429,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
     if Decimal.compare(decimal, 0) == :eq do
       "0h"
     else
-      "#{decimal |> Decimal.round(1) |> Decimal.to_string()}h"
+      EstimateWeb.Format.format_hours_with_unit(decimal)
     end
   end
 end

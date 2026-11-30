@@ -16,13 +16,21 @@ defmodule EstimateWeb.Format do
       symbol = if currency, do: currency.symbol, else: "$"
       position = if currency, do: currency.symbol_position, else: "prefix"
       sign = if Decimal.negative?(decimal), do: "-", else: ""
-      amount = decimal |> Decimal.abs() |> Decimal.round(2) |> Decimal.to_string(:normal)
+      amount = cost_amount(Decimal.abs(decimal))
 
       case position do
-        "suffix" -> sign <> group_thousands(amount) <> symbol
-        _ -> sign <> symbol <> group_thousands(amount)
+        "suffix" -> sign <> amount <> symbol
+        _ -> sign <> symbol <> amount
       end
     end
+  end
+
+  # Plain, thousands-grouped, 2dp amount; scientific when the value is too large
+  # for the Decimal context to round (never raises on a stored value).
+  defp cost_amount(abs_decimal) do
+    abs_decimal |> Decimal.round(2) |> Decimal.to_string(:normal) |> group_thousands()
+  rescue
+    Decimal.Error -> Decimal.to_string(abs_decimal, :scientific)
   end
 
   # "1234567.89" -> "1,234,567.89"
@@ -62,6 +70,8 @@ defmodule EstimateWeb.Format do
       true ->
         decimal |> Decimal.round(1) |> Decimal.to_string()
     end
+  rescue
+    Decimal.Error -> Decimal.to_string(decimal, :scientific)
   end
 
   @doc "Hours with a unit suffix: zero → \"0h\", otherwise `\"<1dp>h\"`."
@@ -69,12 +79,25 @@ defmodule EstimateWeb.Format do
     if Decimal.compare(decimal, 0) == :eq do
       "0h"
     else
-      "#{decimal |> Decimal.round(1) |> Decimal.to_string()}h"
+      "#{hours_one_dp(decimal)}h"
     end
   end
 
-  @doc "Rounds a percentage Decimal to a whole integer."
-  def format_percent(decimal), do: decimal |> Decimal.round(0) |> Decimal.to_integer()
+  defp hours_one_dp(decimal) do
+    decimal |> Decimal.round(1) |> Decimal.to_string()
+  rescue
+    Decimal.Error -> Decimal.to_string(decimal, :scientific)
+  end
+
+  @doc """
+  Rounds a percentage Decimal to a whole integer. Percentages are validated to
+  0..100 at the door; an out-of-range stored value degrades to 0, never raises.
+  """
+  def format_percent(decimal) do
+    decimal |> Decimal.round(0) |> Decimal.to_integer()
+  rescue
+    _ in [Decimal.Error, ArgumentError] -> 0
+  end
 
   @doc "Parses a value to Decimal, defaulting to 0 on any failure."
   def parse_decimal(value) when is_binary(value) do
@@ -118,5 +141,14 @@ defmodule EstimateWeb.Format do
     else
       Decimal.to_float(decimal)
     end
+  rescue
+    # out-of-range stored value (rem/to_float cannot represent it): best effort
+    _ in [Decimal.Error, ArgumentError] -> out_of_range_number(decimal)
+  end
+
+  defp out_of_range_number(decimal) do
+    Decimal.to_float(decimal)
+  rescue
+    _ in [Decimal.Error, ArgumentError] -> 0
   end
 end

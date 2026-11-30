@@ -92,13 +92,7 @@ defmodule EstimateWeb.EstimatorLive.Helpers do
     end)
   end
 
-  defp decimal_to_number(decimal) do
-    if Decimal.equal?(Decimal.rem(decimal, 1), 0) do
-      Decimal.to_integer(decimal)
-    else
-      Decimal.to_float(decimal)
-    end
-  end
+  defp decimal_to_number(decimal), do: EstimateWeb.Format.decimal_to_number(decimal)
 
   defp non_empty(nil), do: nil
   defp non_empty(""), do: nil
@@ -119,18 +113,7 @@ defmodule EstimateWeb.EstimatorLive.Helpers do
   def display_roles(roles, true), do: Calculator.roles_with_all_in_rates(roles)
   def display_roles(roles, false), do: roles
 
-  def format_hours(decimal) do
-    cond do
-      Decimal.compare(decimal, 0) == :eq ->
-        ""
-
-      Decimal.rem(decimal, 1) |> Decimal.compare(0) == :eq ->
-        decimal |> Decimal.round(0) |> Decimal.to_integer() |> to_string()
-
-      true ->
-        decimal |> Decimal.round(1) |> Decimal.to_string()
-    end
-  end
+  defdelegate format_hours(decimal), to: EstimateWeb.Format
 
   defdelegate format_cost(decimal, currency), to: EstimateWeb.Format
 
@@ -143,7 +126,7 @@ defmodule EstimateWeb.EstimatorLive.Helpers do
     end
   end
 
-  def format_percent(decimal), do: decimal |> Decimal.round(0) |> Decimal.to_integer()
+  defdelegate format_percent(decimal), to: EstimateWeb.Format
 
   def priority_label("must"), do: "Must"
   def priority_label("should"), do: "Should"

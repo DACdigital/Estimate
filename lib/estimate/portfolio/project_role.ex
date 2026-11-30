@@ -30,7 +30,7 @@ defmodule Estimate.Portfolio.ProjectRole do
     ])
     |> validate_required([:name, :abbreviation, :project_id])
     |> validate_length(:abbreviation, min: 1, max: 5)
-    |> validate_number(:hourly_rate, greater_than_or_equal_to: 0)
+    |> validate_number(:hourly_rate, greater_than_or_equal_to: 0, less_than: 1_000_000_000)
     |> validate_number(:pm_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:qa_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:risk_buffer, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
