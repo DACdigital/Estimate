@@ -130,4 +130,71 @@ defmodule EstimateWeb.MCPServerIntegrationTest do
     refute body =~ ~s("isError":true)
     assert Enum.any?(Estimate.CRM.list_customers(org.id), &(&1.key == "ACME"))
   end
+
+  test "project access tools work end to end through the plug (schema defaults and enum included)",
+       %{key: key, org: org} do
+    org = enable_mcp_write(org)
+    owner = Estimate.Repo.get_by!(Estimate.Accounts.Membership, organization_id: org.id).user_id
+
+    project =
+      Estimate.PortfolioFixtures.project_fixture(
+        nil,
+        Estimate.Repo.get!(Estimate.Accounts.User, owner)
+      )
+
+    colleague = user_fixture(%{name: "Cora Colleague"})
+    _ = membership_fixture(colleague, org, "member")
+    session_id = initialize_session(key)
+
+    roles = fn ->
+      project.id |> Estimate.Portfolio.list_collaborators() |> Map.new(&{&1.user_id, &1.role})
+    end
+
+    assert call_tool(key, session_id, "list_organization_members", %{}) =~ colleague.email
+
+    # no role given: the schema default must reach the tool
+    added =
+      call_tool(key, session_id, "add_project_member", %{
+        "project_id" => project.id,
+        "email" => colleague.email
+      })
+
+    refute added =~ ~s("isError":true)
+    assert roles.()[colleague.id] == "viewer"
+
+    assert call_tool(key, session_id, "list_project_members", %{"project_id" => project.id}) =~
+             colleague.email
+
+    # a role outside the enum is rejected before the tool runs
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        call_tool(key, session_id, "update_project_member", %{
+          "project_id" => project.id,
+          "email" => colleague.email,
+          "role" => "superuser"
+        })
+      end)
+
+    assert log =~ "expected one of"
+    assert roles.()[colleague.id] == "viewer"
+
+    updated =
+      call_tool(key, session_id, "update_project_member", %{
+        "project_id" => project.id,
+        "email" => colleague.email,
+        "role" => "editor"
+      })
+
+    refute updated =~ ~s("isError":true)
+    assert roles.()[colleague.id] == "editor"
+
+    removed =
+      call_tool(key, session_id, "remove_project_member", %{
+        "project_id" => project.id,
+        "email" => colleague.email
+      })
+
+    refute removed =~ ~s("isError":true)
+    assert roles.() == %{owner => "owner"}
+  end
 end
