@@ -112,4 +112,46 @@ Process.delete(:rls_user_id)
 Process.delete(:rls_ctx)
 expect.("no org context sees no projects", [], Repo.all(Project))
 
+# --- Whole-schema guard: every organization_id table must have RLS ----------
+# Isolation above is probed on `projects` only; this catalog check covers the rest.
+# Allowlist = tables the schema deliberately leaves without RLS.
+rls_exempt = %{
+  # RLS removed on purpose in migration 20260211080345: cross-org auth flows
+  # (listing my organizations).
+  "memberships" => "cross-org auth flows (listing my organizations)",
+  # RLS removed on purpose in migration 20260211080345: cross-org auth flows
+  # (accepting an invite by token).
+  "invites" => "cross-org auth flows (accepting an invite by token)",
+  # Created by a signed-in non-member (no org context exists for the requester);
+  # reads go through Organizations functions scoped by organization id and review
+  # actions are admin-gated in SettingsLive.Members.JoinRequests. Never had RLS
+  # (migration 20240101000005).
+  "join_requests" =>
+    "requester is not yet a member; access gated in Organizations + admin LiveView"
+}
+
+%{rows: org_tables} =
+  Repo.query!(
+    """
+    SELECT c.relname::text, c.relrowsecurity
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+    ORDER BY c.relname
+    """,
+    []
+  )
+
+expect.("catalog found organization_id tables", true, org_tables != [])
+
+for [table, true] <- org_tables, Map.has_key?(rls_exempt, table) do
+  IO.puts("note: #{table} now has RLS; its allowlist entry in prod_shape_check.exs is stale")
+end
+
+missing =
+  for [table, false] <- org_tables, not Map.has_key?(rls_exempt, table), do: table
+
+expect.("every organization_id table has RLS (except allowlist)", [], missing)
+
 IO.puts("PROD-SHAPE CHECK PASSED")

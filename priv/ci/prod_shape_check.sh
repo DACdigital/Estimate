@@ -11,9 +11,11 @@
 #   - under the prod runtime (MIX_ENV=prod, SET ROLE estimate_app), RLS isolates
 #     two organizations on `projects`, including by-id probes and the
 #     no-org-context case.
-# What it does NOT prove: isolation is probed on `projects` only. Other tables,
-# policy correctness per table, and non-RLS authorization are not covered here;
-# there is no whole-schema RLS catalog guard yet.
+# - a catalog guard: every table in schema public with an organization_id column
+#   has row-level security enabled, except an explicit, reasoned allowlist
+#   (memberships, invites, join_requests) in prod_shape_check.exs.
+# What it does NOT prove: isolation is actually probed on `projects` only; for
+# other tables the guard proves RLS is enabled, not that each policy is correct.
 #
 # Env (optional):
 #   PRODSHAPE_ADMIN_URL  superuser URL, default ecto://postgres:postgres@localhost:5499/postgres
