@@ -365,17 +365,54 @@ defmodule Estimate.Portfolio do
     end)
   end
 
+  @doc """
+  Changes a collaborator's role. Returns `{:error, :last_owner}` when that would
+  leave the project without an owner.
+  """
   def update_collaborator_role(%ProjectCollaborator{} = collab, role) do
     Repo.ensure_org_context(fn ->
-      collab
-      |> ProjectCollaborator.changeset(%{role: role})
-      |> Repo.update()
+      guard_last_owner(collab, role != "owner", fn ->
+        collab
+        |> ProjectCollaborator.changeset(%{role: role})
+        |> Repo.update()
+      end)
     end)
   end
 
+  @doc """
+  Removes a collaborator. Returns `{:error, :last_owner}` when that would leave
+  the project without an owner.
+  """
   def remove_collaborator(%ProjectCollaborator{} = collab) do
     Repo.ensure_org_context(fn ->
-      Repo.delete(collab)
+      guard_last_owner(collab, true, fn -> Repo.delete(collab) end)
+    end)
+  end
+
+  # Runs `write` unless it would strip the project of its last owner. The owner
+  # rows are locked first, so concurrent demotions/removals serialize and the
+  # second one sees the first one's result. Reads the database, not
+  # `collab.role`, so a stale struct cannot slip through.
+  # Do not call inside an outer `Repo.transaction/1`: a rollback here would
+  # abort the outer transaction too.
+  defp guard_last_owner(%ProjectCollaborator{} = collab, loses_owner?, write) do
+    Repo.transaction(fn ->
+      owner_ids =
+        from(pc in ProjectCollaborator,
+          where: pc.project_id == ^collab.project_id and pc.role == "owner",
+          select: pc.id,
+          lock: "FOR UPDATE"
+        )
+        |> Repo.all()
+
+      if loses_owner? and owner_ids == [collab.id] do
+        Repo.rollback(:last_owner)
+      else
+        case write.() do
+          {:ok, result} -> result
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end
     end)
   end
 

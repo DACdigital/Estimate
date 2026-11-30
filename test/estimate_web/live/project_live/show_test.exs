@@ -1780,8 +1780,7 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
 
       # Now the ONLY "owner" left to attempt removing IS the acting user's own row.
       # can_remove_collaborator?/4 short-circuits to `false` on the self-check BEFORE
-      # remove_collaborator/1's `collab.role == "owner" && count <= 1` cond clause
-      # (collaborators.ex:135-140) ever runs -- so this observably flashes "Not
+      # Portfolio.remove_collaborator/1's last-owner guard ever runs -- so this observably flashes "Not
       # authorized", not "Cannot remove the last project owner". That self-check is
       # unconditional and unchanged by the Task-7 admin/owner asymmetry fix, so this
       # specific owner-removes-self path still resolves the same way.
@@ -1821,9 +1820,8 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
     # false for admins -- an admin could manage every OTHER aspect of collaborators but
     # could never remove an owner. Fixed: any actor with can_manage=true (admin or owner
     # collaborator) may remove a non-self owner target; the last-owner guard in
-    # remove_collaborator/1 (collaborators.ex:135-140) is unchanged and now genuinely
-    # activates for the admin path (previously unreachable for admins, since they were
-    # denied before that cond ever ran).
+    # Portfolio.remove_collaborator/1 now genuinely activates for the admin path
+    # (previously unreachable for admins, since they were denied before it ever ran).
     setup :setup_project
 
     test "an org admin (non-collaborator) can remove a non-last owner", %{
@@ -1867,6 +1865,30 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
 
       assert html =~ "Cannot remove the last project owner"
       assert owner.id in Enum.map(Portfolio.list_collaborators(project.id), & &1.user_id)
+    end
+
+    test "an org admin demoting the SOLE owner is blocked and the role is unchanged", %{
+      conn: conn,
+      org: org,
+      owner: owner,
+      project: project
+    } do
+      admin = user_fixture()
+      _ = membership_fixture(admin, org, "admin")
+
+      {:ok, lv, _} =
+        live(log_in_user(conn, admin), ~p"/org/#{org.id}/projects/#{project.id}/collaborators")
+
+      owner_collab = Enum.find(assigns(lv).collaborators, &(&1.role == "owner"))
+
+      html =
+        render_click(lv, "change_collaborator_role", %{
+          "id" => owner_collab.id,
+          "role" => "editor"
+        })
+
+      assert html =~ "Cannot demote the last project owner"
+      assert Portfolio.get_collaborator(project.id, owner.id).role == "owner"
     end
   end
 

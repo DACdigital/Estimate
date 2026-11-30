@@ -257,6 +257,22 @@ defmodule Estimate.Organizations do
     |> Repo.all()
   end
 
+  @doc """
+  The membership (user preloaded) of the org member with this email, or `nil`.
+  `users.email` is `citext`, so the match is case-insensitive. Never reveals
+  users outside `org_id`.
+  """
+  def get_member_by_email(org_id, email) when is_binary(email) do
+    email = String.trim(email)
+
+    from(m in Membership,
+      join: u in assoc(m, :user),
+      where: m.organization_id == ^org_id and u.email == ^email,
+      preload: [user: u]
+    )
+    |> Repo.one()
+  end
+
   def update_membership_role(%Membership{} = membership, role) do
     if role in Membership.assignable_roles() do
       membership |> Membership.changeset(%{role: role}) |> Repo.update()

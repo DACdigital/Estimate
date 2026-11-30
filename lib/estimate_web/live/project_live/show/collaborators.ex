@@ -99,6 +99,9 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
           {:ok, _} ->
             {:noreply, reload_collaborators(socket, "Role updated")}
 
+          {:error, :last_owner} ->
+            {:noreply, put_flash(socket, :error, "Cannot demote the last project owner")}
+
           {:error, _} ->
             {:noreply, put_flash(socket, :error, "Could not update role")}
         end
@@ -135,13 +138,6 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
          |> put_flash(:error, "Not authorized")
          |> assign(:removing_collaborator, nil)}
 
-      collab.role == "owner" &&
-          Enum.count(socket.assigns.collaborators, &(&1.role == "owner")) <= 1 ->
-        {:noreply,
-         socket
-         |> put_flash(:error, "Cannot remove the last project owner")
-         |> assign(:removing_collaborator, nil)}
-
       true ->
         case Portfolio.remove_collaborator(collab) do
           {:ok, _} ->
@@ -149,6 +145,12 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
              socket
              |> assign(:removing_collaborator, nil)
              |> reload_collaborators("Collaborator removed")}
+
+          {:error, :last_owner} ->
+            {:noreply,
+             socket
+             |> put_flash(:error, "Cannot remove the last project owner")
+             |> assign(:removing_collaborator, nil)}
 
           {:error, _} ->
             {:noreply,
