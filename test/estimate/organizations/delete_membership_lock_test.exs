@@ -1,0 +1,64 @@
+defmodule Estimate.Organizations.DeleteMembershipLockTest do
+  # Not async: a global telemetry handler captures every Repo query.
+  use Estimate.DataCase, async: false
+
+  import Estimate.AccountsFixtures
+  import Estimate.CRMFixtures
+  import Estimate.PortfolioFixtures
+
+  alias Estimate.Organizations
+
+  # The Ecto sandbox gives a single connection, so real lock contention cannot
+  # be exercised; this asserts the FOR UPDATE statement is issued inside the
+  # transaction instead.
+  test "locks the reassignment target's membership row inside the transaction" do
+    %{user: owner, organization: org} = user_with_organization_fixture()
+    member = user_fixture()
+    membership = membership_fixture(member, org)
+    project = project_fixture(customer_fixture(org), member)
+
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:estimate, :repo, :query],
+      fn _event, _measurements, %{query: sql}, _config -> send(test_pid, {:sql, sql}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    assert {:ok, _} = Organizations.delete_membership(membership, %{project.id => owner.id})
+
+    statements = drain_sql([])
+
+    begin = Enum.find_index(statements, &(&1 =~ ~r/^begin/i))
+    commit = Enum.find_index(statements, &(&1 =~ ~r/^commit/i))
+    lock = Enum.find_index(statements, &(&1 =~ ~s(FROM "memberships") and &1 =~ "FOR UPDATE"))
+
+    assert begin && commit && lock
+    assert begin < lock and lock < commit
+  end
+
+  test "a target who is not a member is rejected" do
+    %{organization: org} = user_with_organization_fixture()
+    member = user_fixture()
+    membership = membership_fixture(member, org)
+    project = project_fixture(customer_fixture(org), member)
+
+    assert {:error, :invalid_member} =
+             Organizations.delete_membership(membership, %{project.id => user_fixture().id})
+
+    assert {:error, :invalid_member} =
+             Organizations.delete_membership(membership, %{project.id => "not-a-uuid"})
+  end
+
+  defp drain_sql(acc) do
+    receive do
+      {:sql, sql} -> drain_sql([sql | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+end

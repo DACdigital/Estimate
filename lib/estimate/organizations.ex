@@ -490,10 +490,7 @@ defmodule Estimate.Organizations do
       |> Repo.all()
       |> MapSet.new()
 
-    member_ids =
-      from(m in Membership, where: m.organization_id == ^org_id, select: m.user_id)
-      |> Repo.all()
-      |> MapSet.new()
+    member_ids = lock_target_memberships(new_owner_ids, org_id)
 
     cond do
       not MapSet.subset?(sole_owned_ids, mapped_ids) ->
@@ -511,6 +508,21 @@ defmodule Estimate.Organizations do
       true ->
         :ok
     end
+  end
+
+  # FOR UPDATE on the reassignment targets' membership rows (must run inside
+  # the transaction): a target cannot be removed from the org between this
+  # validation and the owner upsert. Returns the ids that are real members.
+  defp lock_target_memberships(user_ids, org_id) do
+    castable = Enum.filter(user_ids, &match?({:ok, _}, Ecto.UUID.cast(&1)))
+
+    from(m in Membership,
+      where: m.organization_id == ^org_id and m.user_id in ^castable,
+      select: m.user_id,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.all()
+    |> MapSet.new()
   end
 
   defp upsert_owner(project_id, user_id) do
