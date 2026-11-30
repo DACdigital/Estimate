@@ -329,20 +329,6 @@ defmodule EstimateWeb.ProjectLive.Index do
     |> assign(:form, to_form(changeset))
   end
 
-  # The "New Project" link of a customer page carries `?customer_id=`. Only a customer
-  # of this organization's list is taken; anything else (unknown, foreign, malformed
-  # id) is ignored. Compared as strings, so a malformed id cannot raise.
-  defp preselected_customer(customers, %{"customer_id" => id}) when is_binary(id),
-    do: Enum.find(customers, &(to_string(&1.id) == id))
-
-  defp preselected_customer(_customers, _params), do: nil
-
-  # What picking a customer fills in: itself and its default currency.
-  defp customer_defaults(nil), do: %{}
-
-  defp customer_defaults(customer),
-    do: %{"customer_id" => customer.id, "currency_id" => customer.default_currency_id}
-
   defp apply_action(socket, :edit, %{"id" => id}) do
     collaborator = Portfolio.get_collaborator(id, socket.assigns.current_user.id)
 
@@ -386,6 +372,20 @@ defmodule EstimateWeb.ProjectLive.Index do
     |> assign(:customer_key, nil)
     |> assign(:form, nil)
   end
+
+  # The "New Project" link of a customer page carries `?customer_id=`. Only a customer
+  # of this organization's list is taken; anything else (unknown, foreign, malformed
+  # id) is ignored. Compared as strings, so a malformed id cannot raise.
+  defp preselected_customer(customers, %{"customer_id" => id}) when is_binary(id),
+    do: Enum.find(customers, &(to_string(&1.id) == id))
+
+  defp preselected_customer(_customers, _params), do: nil
+
+  # What picking a customer fills in: itself and its default currency.
+  defp customer_defaults(nil), do: %{}
+
+  defp customer_defaults(customer),
+    do: %{"customer_id" => customer.id, "currency_id" => customer.default_currency_id}
 
   @impl true
   def handle_event("customer_changed", %{"project" => %{"customer_id" => customer_id}}, socket) do
