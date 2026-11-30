@@ -8,7 +8,7 @@ defmodule Estimate.ExchangeRates.Frankfurter do
     symbols = Enum.join(targets, ",")
     url = "#{@base_url}?base=#{base}&symbols=#{symbols}"
 
-    case Req.get(url, receive_timeout: 10_000) do
+    case Req.get(url, [receive_timeout: 10_000] ++ Estimate.HTTP.req_options()) do
       {:ok, %{status: 200, body: %{"rates" => rates}}} ->
         decimal_rates =
           Map.new(rates, fn {code, rate} ->

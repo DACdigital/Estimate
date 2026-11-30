@@ -40,6 +40,9 @@ config :phoenix, :plug_init_mode, :runtime
 config :phoenix_live_view,
   enable_expensive_runtime_checks: true
 
+# Every outbound Req request goes to Req.Test stubs; never the network.
+config :estimate, :req_options, plug: {Req.Test, Estimate.HTTP}, retry: false
+
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true

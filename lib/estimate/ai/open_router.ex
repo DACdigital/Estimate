@@ -55,7 +55,7 @@ defmodule Estimate.AI.OpenRouter do
   end
 
   defp fetch_and_cache_models do
-    case Req.get(@models_url, receive_timeout: 10_000) do
+    case Req.get(@models_url, [receive_timeout: 10_000] ++ Estimate.HTTP.req_options()) do
       {:ok, %{status: 200, body: %{"data" => data}}} ->
         models =
           data
@@ -93,9 +93,12 @@ defmodule Estimate.AI.OpenRouter do
   # --- Key info / balance ---
 
   def get_key_info(api_key) do
-    case Req.get(@key_url,
-           headers: [{"authorization", "Bearer #{api_key}"}],
-           receive_timeout: 10_000
+    case Req.get(
+           @key_url,
+           [
+             headers: [{"authorization", "Bearer #{api_key}"}],
+             receive_timeout: 10_000
+           ] ++ Estimate.HTTP.req_options()
          ) do
       {:ok, %{status: 200, body: %{"data" => data}}} ->
         {:ok,
@@ -128,10 +131,13 @@ defmodule Estimate.AI.OpenRouter do
       ]
     }
 
-    case Req.post(@url,
-           json: body,
-           headers: [{"authorization", "Bearer #{api_key}"}],
-           receive_timeout: @timeout
+    case Req.post(
+           @url,
+           [
+             json: body,
+             headers: [{"authorization", "Bearer #{api_key}"}],
+             receive_timeout: @timeout
+           ] ++ Estimate.HTTP.req_options()
          ) do
       {:ok, %{status: 200, body: %{"choices" => [%{"message" => %{"content" => text}} | _]}}} ->
         {:ok, String.trim(text)}
