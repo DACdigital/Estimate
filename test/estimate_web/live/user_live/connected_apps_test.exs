@@ -78,4 +78,37 @@ defmodule EstimateWeb.UserLive.ConnectedAppsTest do
     assert render(lv) =~ "Not found"
     assert {:ok, %{}} = OAuth.verify_access_token(tokens.access_token)
   end
+
+  test "cancelling the confirmation keeps the grant and its token valid", %{
+    conn: conn,
+    user: user,
+    org: org
+  } do
+    tokens = grant(user, org)
+    [g] = OAuth.list_grants(user.id)
+    {:ok, lv, _} = live(conn, ~p"/account")
+
+    render_click(lv, "confirm_revoke_grant", %{"family-id" => g.family_id})
+    assert has_element?(lv, "#revoke-grant-modal")
+
+    render_click(lv, "cancel_revoke_grant", %{})
+
+    refute has_element?(lv, "#revoke-grant-modal")
+    assert [%{family_id: family_id}] = OAuth.list_grants(user.id)
+    assert family_id == g.family_id
+    assert {:ok, %{}} = OAuth.verify_access_token(tokens.access_token)
+  end
+
+  test "confirming with nothing selected revokes nothing", %{conn: conn, user: user, org: org} do
+    tokens = grant(user, org)
+    {:ok, lv, html} = live(conn, ~p"/account")
+
+    html_after = render_click(lv, "revoke_grant", %{})
+
+    refute html_after =~ "Access revoked"
+    refute html_after =~ "Not found"
+    assert html =~ "Claude"
+    assert length(OAuth.list_grants(user.id)) == 1
+    assert {:ok, %{}} = OAuth.verify_access_token(tokens.access_token)
+  end
 end
