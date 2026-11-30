@@ -78,17 +78,27 @@ defmodule EstimateWeb.JoinRequestLive.New do
     """
   end
 
+  # A malformed id behaves like an unknown organization (no CastError from the query).
+  defp fetch_organization(org_id) do
+    case Ecto.UUID.cast(org_id) do
+      {:ok, uuid} ->
+        try do
+          Organizations.get_organization!(uuid)
+        rescue
+          Ecto.NoResultsError -> nil
+        end
+
+      :error ->
+        nil
+    end
+  end
+
   @impl true
   def mount(%{"id" => org_id}, _session, socket) do
     user = socket.assigns.current_user
     return_to = ~p"/organizations/#{org_id}/join"
 
-    organization =
-      try do
-        Organizations.get_organization!(org_id)
-      rescue
-        Ecto.NoResultsError -> nil
-      end
+    organization = fetch_organization(org_id)
 
     if user do
       already_member =

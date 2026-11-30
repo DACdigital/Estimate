@@ -84,6 +84,15 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
       assert html =~ "Organization Not Found"
       refute has_element?(lv, ~s(button[phx-click="request_join"]))
     end
+
+    test "a malformed organization id shows the not-found state, not an error page",
+         %{conn: conn} do
+      {:ok, lv, html} =
+        live(log_in_user(conn, user_fixture()), ~p"/organizations/not-a-uuid/join")
+
+      assert html =~ "Organization Not Found"
+      refute has_element?(lv, ~s(button[phx-click="request_join"]))
+    end
   end
 
   describe "logged-out visitor" do
@@ -149,6 +158,13 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
 
     test "an unknown organization shows the not-found state", %{conn: conn} do
       {:ok, lv, html} = live(conn, ~p"/organizations/#{Ecto.UUID.generate()}/join")
+
+      assert html =~ "Organization Not Found"
+      refute has_element?(lv, "#registration_form")
+    end
+
+    test "a malformed organization id shows the not-found state", %{conn: conn} do
+      {:ok, lv, html} = live(conn, ~p"/organizations/not-a-uuid/join")
 
       assert html =~ "Organization Not Found"
       refute has_element?(lv, "#registration_form")
