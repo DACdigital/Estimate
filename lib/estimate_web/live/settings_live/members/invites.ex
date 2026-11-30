@@ -2,6 +2,8 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
   @moduledoc "Event handlers for the members invitations panel (email/code/links/cancel)."
   use EstimateWeb, :live_handlers
 
+  require Logger
+
   alias Estimate.Accounts.Membership
   alias Estimate.Emails.InviteEmail
   alias Estimate.Organizations
@@ -43,8 +45,13 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
         {:ok, _} ->
           {:info, "Invitation sent via email!"}
 
-        {:error, _} ->
-          {:warning, "Invite created but email failed — copy link to share"}
+        {:error, reason} ->
+          Logger.warning("Invite e-mail failed: #{inspect(reason)}", org_id: org.id)
+
+          {:error,
+           "Invitation created, but the e-mail could not be sent: " <>
+             Estimate.Mailer.describe_error(reason) <>
+             ". Copy the link from the list and send it yourself."}
       end
     else
       {:info, "Invite created — copy link to share"}

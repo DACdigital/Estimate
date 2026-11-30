@@ -67,23 +67,28 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
       assert email.html_body =~ invite.token
     end
 
-    # The code puts a :warning flash here, which the flash group never renders
-    # (see "Bugs found" in the task report), so the text is deliberately not asserted.
-    test "a failing relay keeps the invite, resets the form and shows no success message", %{
+    test "a failing relay keeps the invite, resets the form and reports the failure", %{
       conn: conn,
       org: org
     } do
       SMTPAdapterStub.stub({:error, :no_relay})
       {:ok, lv, _} = live(conn, members_path(org))
 
-      html =
-        lv
-        |> form("#invite-form", %{
-          "invite" => %{"email" => "later@example.test", "role" => "member"}
-        })
-        |> render_submit()
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          lv
+          |> form("#invite-form", %{
+            "invite" => %{"email" => "later@example.test", "role" => "member"}
+          })
+          |> render_submit()
+        end)
 
+      assert log =~ "Invite e-mail failed: :no_relay"
+      html = render(lv)
       refute html =~ "Invitation sent via email!"
+      assert has_element?(lv, "#flash-error", "could not be sent")
+      assert has_element?(lv, "#flash-error", Estimate.Mailer.describe_error(:no_relay))
+      assert has_element?(lv, "#flash-error", "Invitation created")
       assert has_element?(lv, "#invite-form input[name='invite[email]'][value='']")
       assert Repo.get_by!(Invite, email: "later@example.test")
       assert_receive {:smtp_delivery, _, _}
