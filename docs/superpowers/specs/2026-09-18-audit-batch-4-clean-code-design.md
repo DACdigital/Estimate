@@ -109,12 +109,15 @@ Added 2026-11-30 on request (Discord thread "EstiMate MCP: zarządzanie dostępe
 ### E1 — context (`Estimate.Portfolio`, `Estimate.Organizations`)
 - `Portfolio.update_collaborator_role/2` and `Portfolio.remove_collaborator/1` return `{:error, :last_owner}` when the change would leave the project with no `"owner"` collaborator. Check and write run in one `Repo.transaction`, with the project's owner rows locked `FOR UPDATE` first, so two concurrent demotions/removals cannot both pass.
 - A project that already has zero owners is not blocked from non-owner changes.
+- Both return `{:error, :not_found}` when the collaborator row no longer exists (a concurrent caller removed it); the write is applied to the row re-read under the lock.
+- `Organizations.delete_membership/2` and `leave_organization/2` take the same owner-row lock (`Portfolio.lock_owner_rows_of_projects_owned_by/2`, run under the org context) before deciding whether the user is a project's last owner, so they cannot race the two functions above.
 - `Organizations.get_member_by_email(org_id, email) :: %Membership{user: %User{}} | nil` — membership in that org whose user has that email (`users.email` is `citext`, so the match is case-insensitive); input is trimmed.
 - Web (`ProjectLive.Show.Collaborators`): `remove_collaborator` drops its own owner-count pre-check and maps `{:error, :last_owner}` to the existing flash `"Cannot remove the last project owner"`; `change_collaborator_role` maps it to `"Cannot demote the last project owner"`. **Behaviour change:** an org admin can no longer demote a project's only owner.
 
 ### E2 — authorization (`EstimateWeb.MCP.Authz`)
 - `require_can_manage_project(project_id, claims) :: :ok | {:error, :unauthorized}` — org `owner`/`admin`, or a project collaborator with role `"owner"`. Mirrors the web's `:can_manage_collaborators`. Editors and viewers are refused.
 - Write tools gate with `ensure_project/2` then `require_can_manage_project/2` (unknown or foreign project → `not found`, before any authorization answer), on top of `Write.execute/3`'s write-scope and org write-toggle checks.
+- An org member who is not on the project also gets `not found` (the `projects` RLS policy hides the project from them, so the lookup fails first and no project existence leaks); only editors and viewers of the project get `not authorized`.
 
 ### E3 — tools (5 new; catalog 24 → 29, write tools 13 → 16)
 People are addressed by **email**; responses carry `user_id`, `name`, `email`, `role`.
