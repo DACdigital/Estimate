@@ -1,0 +1,90 @@
+defmodule EstimateWeb.SafeEventsTest do
+  use ExUnit.Case, async: true
+
+  import ExUnit.CaptureLog
+
+  alias EstimateWeb.SafeEvents
+
+  # Stand-ins for a handler module: heads that destructure the argument.
+  def handler(_socket, %{"id" => id}), do: id
+  def inner(%{"id" => id}), do: id
+  def outer(socket, params), do: {socket, inner(Map.delete(params, "id") |> Map.put("other", 1))}
+
+  defp raise_fce(fun) do
+    fun.()
+    flunk("expected a FunctionClauseError")
+  rescue
+    error in FunctionClauseError -> {error, __STACKTRACE__}
+  end
+
+  defp socket, do: %Phoenix.LiveView.Socket{}
+
+  test "unmatched?/3 is true when a head rejects the params map itself" do
+    params = %{"nope" => 1}
+    {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :handler, [socket(), params]) end)
+
+    assert SafeEvents.unmatched?(error, stacktrace, params)
+  end
+
+  test "unmatched?/3 is false for a mismatch on a term that is not the params" do
+    params = %{"id" => 1}
+    {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :outer, [socket(), params]) end)
+
+    refute SafeEvents.unmatched?(error, stacktrace, params)
+  end
+
+  test "unmatched?/3 is false when the top frame carries an arity, not args" do
+    params = %{"nope" => 1}
+    {error, _stacktrace} = raise_fce(fn -> apply(__MODULE__, :handler, [socket(), params]) end)
+    [{mod, fun, _args, loc}] = [{__MODULE__, :handler, 2, [file: ~c"x.ex"]}]
+
+    refute SafeEvents.unmatched?(error, [{mod, fun, 2, loc}], params)
+    refute SafeEvents.unmatched?(error, [], params)
+  end
+
+  test "unmatched?/3 is false for a non FunctionClauseError" do
+    params = %{}
+
+    refute SafeEvents.unmatched?(
+             %RuntimeError{message: "x"},
+             [{__MODULE__, :f, [params], []}],
+             params
+           )
+  end
+
+  test "recover/6 ignores an unmatched event, logging name and keys but no values" do
+    params = %{"secret" => "hunter2", "a_key" => "v"}
+
+    {error, stacktrace} =
+      raise_fce(fn -> apply(__MODULE__, :handler, [socket(), params]) end)
+
+    log =
+      capture_log(fn ->
+        assert {:noreply, %Phoenix.LiveView.Socket{}} =
+                 SafeEvents.recover(error, stacktrace, __MODULE__, "do_it", params, socket())
+      end)
+
+    assert log =~ "do_it"
+    assert log =~ ~s(["a_key", "secret"])
+    assert log =~ inspect(__MODULE__)
+    refute log =~ "hunter2"
+  end
+
+  test "recover/6 re-raises any other FunctionClauseError" do
+    params = %{"id" => 1}
+    {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :outer, [socket(), params]) end)
+
+    assert_raise FunctionClauseError, fn ->
+      SafeEvents.recover(error, stacktrace, __MODULE__, "do_it", params, socket())
+    end
+  end
+
+  test "ignore/4 tolerates non-map params" do
+    log =
+      capture_log(fn ->
+        assert {:noreply, _} = SafeEvents.ignore(__MODULE__, "x", "str-value", socket())
+      end)
+
+    refute log =~ "str-value"
+  end
+end

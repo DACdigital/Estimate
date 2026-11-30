@@ -52,6 +52,8 @@ defmodule EstimateWeb do
     quote do
       use Phoenix.LiveView
 
+      @before_compile EstimateWeb.SafeEvents
+
       import EstimateWeb.AuthHelpers
 
       unquote(html_helpers())
@@ -61,6 +63,8 @@ defmodule EstimateWeb do
   def live_component do
     quote do
       use Phoenix.LiveComponent
+
+      @before_compile EstimateWeb.SafeEvents
 
       unquote(html_helpers())
     end
