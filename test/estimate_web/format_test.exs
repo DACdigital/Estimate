@@ -1,6 +1,7 @@
 defmodule EstimateWeb.FormatTest do
   use ExUnit.Case, async: true
 
+  alias EstimateWeb.EstimatorLive.Helpers
   alias EstimateWeb.Format
 
   defp dec(n), do: Decimal.new(n)
@@ -136,7 +137,7 @@ defmodule EstimateWeb.FormatTest do
 
     test "the estimator helpers delegate to the same function" do
       for input <- ["12.5", " 3 ", "abc", nil, 7, 1.5] do
-        assert EstimateWeb.EstimatorLive.Helpers.parse_decimal(input) ==
+        assert Helpers.parse_decimal(input) ==
                  Format.parse_decimal(input)
       end
     end
