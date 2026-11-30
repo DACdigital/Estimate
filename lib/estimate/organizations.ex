@@ -792,10 +792,30 @@ defmodule Estimate.Organizations do
     end
   end
 
-  def reject_join_request(%JoinRequest{} = request, reviewer_id) do
-    request
-    |> JoinRequest.review_changeset("rejected", reviewer_id)
-    |> Repo.update()
+  @doc """
+  Rejects a pending join request. The row is re-read under lock, so a struct
+  read before another admin approved/rejected it (or before it was deleted)
+  cannot overwrite that outcome: answers `{:error, :not_pending}`.
+  """
+  def reject_join_request(%JoinRequest{id: id}, reviewer_id) do
+    Repo.transaction(fn ->
+      locked =
+        Repo.one(
+          from(jr in JoinRequest,
+            where: jr.id == ^id and jr.status == "pending",
+            lock: "FOR UPDATE"
+          )
+        )
+
+      with %JoinRequest{} <- locked,
+           {:ok, rejected} <-
+             locked |> JoinRequest.review_changeset("rejected", reviewer_id) |> Repo.update() do
+        rejected
+      else
+        nil -> Repo.rollback(:not_pending)
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
   end
 
   def list_pending_join_requests(org_id) do
@@ -804,6 +824,15 @@ defmodule Estimate.Organizations do
       preload: [:user]
     )
     |> Repo.all()
+  end
+
+  @doc "The organization's join request with this id, or `nil` (unknown, foreign or malformed id)."
+  def get_join_request(id, org_id) do
+    with {:ok, uuid} <- Ecto.UUID.cast(id) do
+      Repo.one(from(jr in JoinRequest, where: jr.id == ^uuid and jr.organization_id == ^org_id))
+    else
+      :error -> nil
+    end
   end
 
   def get_join_request!(id, org_id) do

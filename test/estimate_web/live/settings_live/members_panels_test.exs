@@ -268,7 +268,7 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
         |> element("button[phx-click=approve_request][phx-value-id='#{request.id}']")
         |> render_click()
 
-      assert html =~ "Could not approve request"
+      assert html =~ "This request was already handled"
     end
 
     test "a member sees the requests but no Approve/Reject buttons", %{org: org} do

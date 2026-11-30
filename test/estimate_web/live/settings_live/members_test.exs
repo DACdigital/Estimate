@@ -484,6 +484,65 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
     end
   end
 
+  describe "join requests that are no longer pending" do
+    setup :setup_org
+
+    # A request another admin already approved: the view's list is stale.
+    defp stale_request(org, owner) do
+      requester = user_fixture()
+      {:ok, req} = Organizations.create_join_request(requester.id, org.id)
+      {:ok, _} = Organizations.approve_join_request(req, owner.id)
+      %{requester: requester, request: req}
+    end
+
+    test "rejecting one flashes, keeps it approved and keeps the membership", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{requester: requester, request: req} = stale_request(org, owner)
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+
+      render_click(lv, "reject_request", %{"id" => req.id})
+
+      assert has_element?(lv, "#flash-error", "This request was already handled")
+      assert Estimate.Repo.get!(Estimate.Accounts.JoinRequest, req.id).status == "approved"
+      assert Organizations.get_user_membership(requester.id, org.id)
+    end
+
+    test "approving one flashes the same, and the view stays usable", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{request: req} = stale_request(org, owner)
+      fresh_requester = user_fixture()
+      {:ok, fresh} = Organizations.create_join_request(fresh_requester.id, org.id)
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+
+      render_click(lv, "approve_request", %{"id" => req.id})
+      assert has_element?(lv, "#flash-error", "This request was already handled")
+
+      render_click(lv, "approve_request", %{"id" => fresh.id})
+      assert Organizations.get_user_membership(fresh_requester.id, org.id)
+    end
+
+    test "a vanished or malformed request id gets the same answer", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+
+      for event <- ["approve_request", "reject_request"],
+          id <- [Ecto.UUID.generate(), "not-a-uuid"] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+        render_click(lv, event, %{"id" => id})
+        assert has_element?(lv, "#flash-error", "This request was already handled")
+      end
+    end
+  end
+
   describe "disable 2FA for a member" do
     setup :setup_org
 
