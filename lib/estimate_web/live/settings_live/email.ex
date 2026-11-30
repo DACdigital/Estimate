@@ -1,6 +1,8 @@
 defmodule EstimateWeb.SettingsLive.Email do
   use EstimateWeb, :live_view
 
+  require Logger
+
   alias Estimate.Accounts.Organization
   alias Estimate.Emails.InviteEmail
   alias Estimate.Organizations
@@ -199,7 +201,10 @@ defmodule EstimateWeb.SettingsLive.Email do
            put_flash(socket, :info, "Test email sent to #{socket.assigns.current_user.email}")}
 
         {:error, reason} ->
-          {:noreply, put_flash(socket, :error, "Email failed: #{inspect(reason)}")}
+          Logger.warning("SMTP test email failed: #{inspect(reason)}", org_id: org.id)
+
+          {:noreply,
+           put_flash(socket, :error, "Email failed: " <> Estimate.Mailer.describe_error(reason))}
       end
     end)
   end
