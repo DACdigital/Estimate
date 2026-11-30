@@ -6,7 +6,8 @@ defmodule EstimateWeb.MCP.Tools.WriteCatalogTest do
 
   @write_tools ~w(create_customer update_customer create_project update_project
                   create_estimation update_estimation add_estimation_role update_estimation_role
-                  add_epic update_epic add_task update_task set_task_effort)
+                  add_epic update_epic add_task update_task set_task_effort
+                  add_project_member update_project_member remove_project_member)
 
   setup do
     start_supervised!(
@@ -35,7 +36,7 @@ defmodule EstimateWeb.MCP.Tools.WriteCatalogTest do
     session_id
   end
 
-  test "tools/list exposes all 13 write tools", %{key: key} do
+  test "tools/list exposes all 16 write tools", %{key: key} do
     session_id = initialize_session(key)
 
     conn =

@@ -48,6 +48,9 @@ defmodule EstimateWeb.MCPServer do
   component(EstimateWeb.MCP.Tools.AddTask)
   component(EstimateWeb.MCP.Tools.UpdateTask)
   component(EstimateWeb.MCP.Tools.SetTaskEffort)
+  component(EstimateWeb.MCP.Tools.AddProjectMember)
+  component(EstimateWeb.MCP.Tools.UpdateProjectMember)
+  component(EstimateWeb.MCP.Tools.RemoveProjectMember)
 
   @doc "Scheme://host[:port] from endpoint config — safe before the endpoint starts."
   def base_url do

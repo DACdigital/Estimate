@@ -55,7 +55,7 @@ defmodule EstimateWeb.MCPServerIntegrationTest do
     conn.resp_body
   end
 
-  test "tools/list exposes the 26-tool catalog", %{key: key} do
+  test "tools/list exposes the 29-tool catalog", %{key: key} do
     session_id = initialize_session(key)
 
     conn =
@@ -74,14 +74,15 @@ defmodule EstimateWeb.MCPServerIntegrationTest do
       |> get_in(["result", "tools"])
       |> Enum.map(& &1["name"])
 
-    assert length(tool_names) == 26
+    assert length(tool_names) == 29
 
     for tool <- ~w(list_customers get_customer list_projects get_project list_estimations
                    get_estimation list_templates get_template list_role_templates
                    list_currencies search create_customer update_customer create_project
                    update_project create_estimation update_estimation add_estimation_role
                    update_estimation_role add_epic update_epic add_task update_task
-                   set_task_effort list_organization_members list_project_members) do
+                   set_task_effort list_organization_members list_project_members
+                   add_project_member update_project_member remove_project_member) do
       assert conn.resp_body =~ ~s("name":"#{tool}")
     end
   end
