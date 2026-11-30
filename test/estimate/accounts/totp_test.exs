@@ -117,4 +117,29 @@ defmodule Estimate.Accounts.TotpTest do
     assert reloaded.encrypted_totp_secret == fresh_ciphertext
     assert reloaded.totp_secret_nonce == fresh_nonce
   end
+
+  test "get_decrypted_secret returns the secret of an enrolled user and refuses a user without one" do
+    %{user: user, secret: secret} = user_with_totp_fixture()
+
+    assert {:ok, ^secret} = Totp.get_decrypted_secret(user)
+    assert {:error, :no_secret} = Totp.get_decrypted_secret(user_fixture())
+    assert {:error, :no_secret} = Totp.get_decrypted_secret(%Estimate.Accounts.User{})
+  end
+
+  test "get_backup_hashes lists the stored hashes, and is empty without any" do
+    %{user: user, backup_codes: plain} = user_with_totp_fixture()
+
+    assert length(Totp.get_backup_hashes(user)) == length(plain)
+    assert Totp.get_backup_hashes(user_fixture()) == []
+  end
+
+  test "consume_backup_code removes exactly the used code and refuses an unknown one" do
+    %{user: user, backup_codes: [first, second | _]} = user_with_totp_fixture()
+
+    assert {:ok, after_first} = Totp.consume_backup_code(user, " " <> String.upcase(first) <> " ")
+    assert length(Totp.get_backup_hashes(after_first)) == 9
+    assert :error = Totp.consume_backup_code(after_first, first)
+    assert {:ok, _} = Totp.consume_backup_code(after_first, second)
+    assert :error = Totp.consume_backup_code(user, "zzzzzzzz")
+  end
 end

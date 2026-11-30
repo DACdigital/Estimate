@@ -184,4 +184,30 @@ defmodule EstimateWeb.UserSessionControllerTest do
       assert Phoenix.Flash.get(conn2.assigns.flash, :error) =~ "Invalid verification code"
     end
   end
+
+  describe "GET /" do
+    test "anonymous visitors are sent to log in", %{conn: conn} do
+      assert redirected_to(get(conn, ~p"/")) == ~p"/users/log_in"
+    end
+
+    test "signed-in users are sent into the app instead", %{conn: conn} do
+      conn = conn |> log_in_user(user_fixture()) |> get(~p"/")
+
+      assert redirected_to(conn) == ~p"/organizations"
+    end
+  end
+
+  describe "DELETE /users/log_out" do
+    test "ends the session, revokes the token and says so", %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      token = get_session(conn, :user_token)
+
+      conn = delete(conn, ~p"/users/log_out")
+
+      assert redirected_to(conn) == ~p"/"
+      assert Estimate.Accounts.get_user_by_session_token(token) == nil
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Logged out successfully."
+    end
+  end
 end

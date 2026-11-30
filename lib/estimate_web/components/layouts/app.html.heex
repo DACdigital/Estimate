@@ -153,6 +153,7 @@
 <!-- 2FA enforcement banner -->
     <div
       :if={assigns[:totp_enforcement_deadline]}
+      id="totp-enforcement-banner"
       class="bg-warning/10 border-b border-warning/20 px-8 py-2 flex items-center justify-between text-sm"
     >
       <p class="text-warning">
