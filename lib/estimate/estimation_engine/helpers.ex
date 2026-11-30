@@ -1,6 +1,7 @@
 defmodule Estimate.EstimationEngine.Helpers do
   @moduledoc false
 
+  import Ecto.Query, only: [where: 3, select: 3]
   alias Estimate.Repo
 
   @doc """
@@ -15,6 +16,47 @@ defmodule Estimate.EstimationEngine.Helpers do
       error ->
         error
     end
+  end
+
+  @doc """
+  Appends: when `attrs` carry no position (absent or nil), puts
+  `max(position) + 1` among rows of `schema` sharing `parent_field`
+  (0 when none). An explicit position, including 0, is kept. Keeps the
+  caller's key style (string or atom). Call inside the org context, next
+  to the insert. No lock: concurrent creates may share a number; the
+  order_by tie-breakers keep ordering stable.
+  """
+  def put_next_position(attrs, schema, parent_field, parent_key) do
+    parent_id = get_attr(attrs, parent_key)
+
+    cond do
+      get_attr(attrs, :position) != nil ->
+        attrs
+
+      match?({:ok, _}, Ecto.UUID.cast(parent_id)) ->
+        next =
+          schema
+          |> where([r], field(r, ^parent_field) == ^parent_id)
+          |> select([r], max(r.position))
+          |> Repo.one()
+          |> case do
+            nil -> 0
+            max -> max + 1
+          end
+
+        put_attr(attrs, :position, next)
+
+      true ->
+        attrs
+    end
+  end
+
+  defp get_attr(attrs, key), do: Map.get(attrs, key) || Map.get(attrs, to_string(key))
+
+  defp put_attr(attrs, key, value) do
+    if Enum.any?(Map.keys(attrs), &is_atom/1),
+      do: Map.put(attrs, key, value),
+      else: Map.put(attrs, to_string(key), value)
   end
 
   @doc """

@@ -47,12 +47,14 @@ defmodule EstimateWeb.MCP.Tools.AddTask do
   end
 
   defp task_attrs(params) do
-    %{
+    attrs = %{
       "name" => params.name,
       "description" => params[:description],
-      "priority" => params[:priority] || "must",
-      "position" => params[:position] || 0
+      "priority" => params[:priority] || "must"
     }
+
+    # Absent position -> the context appends (max + 1).
+    if params[:position], do: Map.put(attrs, "position", params[:position]), else: attrs
   end
 
   defp resolve_efforts(efforts, roles_by_abbrev) do

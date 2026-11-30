@@ -131,4 +131,21 @@ defmodule EstimateWeb.MCP.Tools.WriteRolesTest do
     assert validated.hourly_rate == 120
     assert validated.qa_overhead == 5
   end
+
+  test "add_estimation_role appends after existing roles", %{owner: owner, org: org, est: est} do
+    {:reply, r1, _} =
+      AddEstimationRole.execute(
+        %{estimation_id: est.id, name: "One", abbreviation: "O1"},
+        frame(owner, org)
+      )
+
+    {:reply, r2, _} =
+      AddEstimationRole.execute(
+        %{estimation_id: est.id, name: "Two", abbreviation: "O2"},
+        frame(owner, org)
+      )
+
+    p1 = json_content(r1)["position"]
+    assert json_content(r2)["position"] == p1 + 1
+  end
 end

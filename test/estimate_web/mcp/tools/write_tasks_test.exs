@@ -127,4 +127,14 @@ defmodule EstimateWeb.MCP.Tools.WriteTasksTest do
     refute resp.isError
     assert [%{"hours" => "8"}] = json_content(resp)["estimates"]
   end
+
+  test "add_task without position appends", %{owner: owner, org: org, epic: epic} do
+    {:reply, r1, _} = AddTask.execute(%{epic_id: epic.id, name: "One"}, frame(owner, org))
+    {:reply, r2, _} = AddTask.execute(%{epic_id: epic.id, name: "Two"}, frame(owner, org))
+    p1 = json_content(r1)["position"]
+    assert json_content(r2)["position"] == p1 + 1
+
+    assert Estimate.Repo.get!(Estimate.EstimationEngine.Task, json_content(r2)["id"]).position ==
+             p1 + 1
+  end
 end

@@ -9,6 +9,8 @@ defmodule Estimate.EstimationEngine.Epics do
 
   def create_epic(attrs) do
     Repo.ensure_org_context(fn ->
+      attrs = Helpers.put_next_position(attrs, Epic, :estimation_id, :estimation_id)
+
       result =
         %Epic{}
         |> Epic.changeset(attrs)

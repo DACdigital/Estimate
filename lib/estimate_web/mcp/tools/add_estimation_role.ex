@@ -37,8 +37,7 @@ defmodule EstimateWeb.MCP.Tools.AddEstimationRole do
     %{
       "estimation_id" => params.estimation_id,
       "name" => params.name,
-      "abbreviation" => params.abbreviation,
-      "position" => 0
+      "abbreviation" => params.abbreviation
     }
     |> put_num("hourly_rate", params[:hourly_rate])
     |> put_num("pm_overhead", params[:pm_overhead])

@@ -3,10 +3,13 @@ defmodule Estimate.EstimationEngine.Tasks do
 
   import Ecto.Query
   alias Estimate.EstimationEngine.{Epic, Task, TaskEstimate}
+  alias Estimate.EstimationEngine.Helpers
   alias Estimate.Repo
 
   def create_task(attrs) do
     Repo.ensure_org_context(fn ->
+      attrs = Helpers.put_next_position(attrs, Task, :epic_id, :epic_id)
+
       result =
         %Task{}
         |> Task.changeset(attrs)
@@ -28,11 +31,13 @@ defmodule Estimate.EstimationEngine.Tasks do
   def create_task_with_estimates(epic_id, task_attrs, effort_by_role_id)
       when is_map(effort_by_role_id) do
     Repo.ensure_org_context(fn ->
+      task_attrs =
+        task_attrs
+        |> Map.put("epic_id", epic_id)
+        |> Helpers.put_next_position(Task, :epic_id, :epic_id)
+
       Ecto.Multi.new()
-      |> Ecto.Multi.insert(
-        :task,
-        Task.changeset(%Task{}, Map.put(task_attrs, "epic_id", epic_id))
-      )
+      |> Ecto.Multi.insert(:task, Task.changeset(%Task{}, task_attrs))
       |> Ecto.Multi.run(:estimates, fn _repo, %{task: task} ->
         Repo.insert_each(effort_by_role_id, fn {role_id, hours} ->
           %TaskEstimate{}

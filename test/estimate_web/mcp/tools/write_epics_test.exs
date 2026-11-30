@@ -50,4 +50,23 @@ defmodule EstimateWeb.MCP.Tools.WriteEpicsTest do
     refute resp.isError
     assert json_content(resp)["name"] == "New"
   end
+
+  test "add_epic without position appends", %{owner: owner, org: org, est: est} do
+    {:reply, r1, _} = AddEpic.execute(%{estimation_id: est.id, name: "One"}, frame(owner, org))
+    {:reply, r2, _} = AddEpic.execute(%{estimation_id: est.id, name: "Two"}, frame(owner, org))
+    p1 = json_content(r1)["position"]
+    assert json_content(r2)["position"] == p1 + 1
+
+    assert Estimate.Repo.get!(Estimate.EstimationEngine.Epic, json_content(r2)["id"]).position ==
+             p1 + 1
+  end
+
+  test "add_epic honours an explicit position", %{owner: owner, org: org, est: est} do
+    {:reply, _, _} = AddEpic.execute(%{estimation_id: est.id, name: "One"}, frame(owner, org))
+
+    {:reply, r, _} =
+      AddEpic.execute(%{estimation_id: est.id, name: "Two", position: 0}, frame(owner, org))
+
+    assert json_content(r)["position"] == 0
+  end
 end

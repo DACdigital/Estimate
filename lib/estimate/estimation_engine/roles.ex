@@ -9,6 +9,8 @@ defmodule Estimate.EstimationEngine.Roles do
 
   def create_role(attrs) do
     Repo.ensure_org_context(fn ->
+      attrs = Helpers.put_next_position(attrs, EstimationRole, :estimation_id, :estimation_id)
+
       result =
         %EstimationRole{}
         |> EstimationRole.changeset(attrs)

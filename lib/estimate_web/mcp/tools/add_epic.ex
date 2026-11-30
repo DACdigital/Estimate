@@ -10,18 +10,24 @@ defmodule EstimateWeb.MCP.Tools.AddEpic do
     field :estimation_id, :string, required: true
     field :name, :string, required: true
     field :description, :string
-    field :position, :integer, min: 0, description: "Sort order; defaults to 0"
+
+    field :position, :integer,
+      min: 0,
+      description: "Sort order; defaults to appended after the last epic"
   end
 
   @impl true
   def execute(params, frame) do
     Write.execute(frame, Authz.edit_gate(:estimation, params.estimation_id), fn %{org_id: org_id} ->
-      attrs = %{
-        "estimation_id" => params.estimation_id,
-        "name" => params.name,
-        "description" => params[:description],
-        "position" => params[:position] || 0
-      }
+      attrs =
+        maybe_put_position(
+          %{
+            "estimation_id" => params.estimation_id,
+            "name" => params.name,
+            "description" => params[:description]
+          },
+          params[:position]
+        )
 
       with {:ok, epic} <- EstimationEngine.create_epic(attrs) do
         pid = EstimationEngine.get_estimation_project_id(params.estimation_id, org_id)
@@ -37,4 +43,8 @@ defmodule EstimateWeb.MCP.Tools.AddEpic do
       end
     end)
   end
+
+  # Absent position -> the context appends (max + 1).
+  defp maybe_put_position(attrs, nil), do: attrs
+  defp maybe_put_position(attrs, position), do: Map.put(attrs, "position", position)
 end
