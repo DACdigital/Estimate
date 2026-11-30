@@ -439,7 +439,9 @@ defmodule Estimate.Organizations do
 
           # The locked row must be THIS membership: a removed-and-re-invited user
           # has a new row id, and the delete below is by primary key.
-          if Map.has_key?(locked, removed_user_id) do
+          # The locked row must be THIS membership: a removed-and-re-invited user
+          # has a new row id, and the delete below is by primary key.
+          if Map.get(locked, removed_user_id) == membership.id do
             member_ids = locked |> Map.delete(removed_user_id) |> Map.keys() |> MapSet.new()
 
             with :ok <- validate_reassignments(reassignments, org_id, removed_user_id, member_ids),

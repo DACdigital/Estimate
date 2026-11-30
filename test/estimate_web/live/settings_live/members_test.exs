@@ -382,6 +382,24 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
       refute member.id in Enum.map(Organizations.list_organization_members(org.id), & &1.user_id)
     end
 
+    test "removing a member who is already gone says so and drops the stale row", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{membership: m} = add_member(org, "member")
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+      assert has_element?(lv, "#member-#{m.id}")
+
+      render_click(lv, "confirm_remove_member", %{"id" => m.id})
+      Estimate.Repo.delete!(m)
+      html = render_click(lv, "remove_member", %{})
+
+      assert html =~ "This member was already removed"
+      refute has_element?(lv, "#member-#{m.id}")
+      assert assigns(lv).removing_member == nil
+    end
+
     test "cancel resets removal state", %{conn: conn, org: org, owner: owner} do
       %{membership: m} = add_member(org, "member")
       {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))

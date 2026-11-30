@@ -116,6 +116,13 @@ defmodule EstimateWeb.SettingsLive.Members.Removal do
              |> put_flash(:error, "Invalid reassignment")
              |> reset_removal_state()}
 
+          {:error, :not_found} ->
+            {:noreply,
+             socket
+             |> put_flash(:error, "This member was already removed")
+             |> assign(:members, Organizations.list_organization_members(socket.assigns.org_id))
+             |> reset_removal_state()}
+
           {:error, _} ->
             {:noreply,
              socket

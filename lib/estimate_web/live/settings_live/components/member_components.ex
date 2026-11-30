@@ -151,6 +151,7 @@ defmodule EstimateWeb.SettingsLive.Components.MemberComponents do
     <div class="bg-base-100 border border-base-300 rounded-xl overflow-hidden">
       <div
         :for={membership <- Enum.sort_by(@members, &(&1.user_id != @current_user.id))}
+        id={"member-#{membership.id}"}
         class="px-6 py-4 flex items-center justify-between border-b border-base-content/10 last:border-b-0"
       >
         <div class="flex items-center gap-3">
