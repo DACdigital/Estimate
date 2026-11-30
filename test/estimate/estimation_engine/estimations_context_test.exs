@@ -282,20 +282,126 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       assert Repo.get(Estimation, estimation.id)
     end
 
-    test "purge removes it for good with its epics, and from search", %{
-      org: org,
-      project: project
-    } do
+    test "purge removes the estimation with everything under it and from search; a sibling stays intact",
+         %{org: org, project: project} do
       estimation = estimation_fixture(project, %{name: "Tapirine"})
-      epic = epic_fixture(estimation)
-      {:ok, deleted} = EstimationEngine.soft_delete_estimation(estimation)
+      sibling = estimation_fixture(project, %{name: "Sibling"})
 
+      build = fn est ->
+        epic = epic_fixture(est)
+        task = task_fixture(epic)
+        role = Repo.one!(from(r in EstimationRole, where: r.estimation_id == ^est.id, limit: 1))
+
+        {:ok, _} =
+          EstimationEngine.upsert_task_estimate(task.id, role.id, %{hours: Decimal.new(2)})
+
+        {epic, task}
+      end
+
+      {epic, task} = build.(estimation)
+      {sibling_epic, sibling_task} = build.(sibling)
+
+      scoped = fn est_id ->
+        %{
+          roles:
+            Repo.aggregate(from(r in EstimationRole, where: r.estimation_id == ^est_id), :count),
+          epics: Repo.aggregate(from(e in Epic, where: e.estimation_id == ^est_id), :count),
+          tasks:
+            Repo.aggregate(
+              from(t in Estimate.EstimationEngine.Task,
+                join: e in Epic,
+                on: e.id == t.epic_id,
+                where: e.estimation_id == ^est_id
+              ),
+              :count
+            ),
+          estimates:
+            Repo.aggregate(
+              from(te in Estimate.EstimationEngine.TaskEstimate,
+                join: t in Estimate.EstimationEngine.Task,
+                on: t.id == te.task_id,
+                join: e in Epic,
+                on: e.id == t.epic_id,
+                where: e.estimation_id == ^est_id
+              ),
+              :count
+            )
+        }
+      end
+
+      sibling_before = scoped.(sibling.id)
+      assert %{roles: 8, epics: 1, tasks: 1, estimates: 1} = scoped.(estimation.id)
+      assert sibling_before == %{roles: 8, epics: 1, tasks: 1, estimates: 1}
+
+      {:ok, deleted} = EstimationEngine.soft_delete_estimation(estimation)
       assert {:ok, %Estimation{}} = EstimationEngine.hard_delete_estimation(deleted)
 
       refute Repo.get(Estimation, estimation.id)
       refute Repo.get(Epic, epic.id)
+      refute Repo.get(Estimate.EstimationEngine.Task, task.id)
+      assert scoped.(estimation.id) == %{roles: 0, epics: 0, tasks: 0, estimates: 0}
       assert Search.search(org.id, "Tapirine") == []
       assert EstimationEngine.list_deleted_estimations(project.id) == []
+
+      # the sibling is untouched
+      assert scoped.(sibling.id) == sibling_before
+      assert Repo.get(Epic, sibling_epic.id)
+      assert Repo.get(Estimate.EstimationEngine.Task, sibling_task.id)
+      assert Repo.get!(Estimation, sibling.id).deleted_at == nil
+    end
+
+    test "trash is isolated per organization: lists, counts, restore and purge never cross",
+         %{org: org_a, owner: owner_a, project: project_a} do
+      %{user: owner_b, organization: org_b} = user_with_organization_fixture()
+      project_b = project_fixture(nil, owner_b)
+
+      trash = fn project, name ->
+        {:ok, deleted} =
+          EstimationEngine.soft_delete_estimation(estimation_fixture(project, %{name: name}))
+
+        deleted
+      end
+
+      a = trash.(project_a, "TrashA")
+      b = trash.(project_b, "TrashB")
+      _ = owner_a
+
+      assert EstimationEngine.list_deleted_estimations_for_org(org_a.id) |> Enum.map(& &1.id) == [
+               a.id
+             ]
+
+      assert EstimationEngine.list_deleted_estimations_for_org(org_b.id) |> Enum.map(& &1.id) == [
+               b.id
+             ]
+
+      assert EstimationEngine.count_deleted_estimations_for_org(org_a.id) == 1
+      assert EstimationEngine.count_deleted_estimations_for_org(org_b.id) == 1
+
+      assert EstimationEngine.list_deleted_estimations(project_a.id) |> Enum.map(& &1.id) == [
+               a.id
+             ]
+
+      assert EstimationEngine.list_deleted_estimations(project_b.id) |> Enum.map(& &1.id) == [
+               b.id
+             ]
+
+      # restore and purge in org A leave org B's trash alone
+      {:ok, _} = EstimationEngine.restore_estimation(a)
+      a2 = trash.(project_a, "TrashA2")
+      {:ok, _} = EstimationEngine.hard_delete_estimation(a2)
+
+      assert Repo.get!(Estimation, b.id).deleted_at
+
+      assert EstimationEngine.list_deleted_estimations_for_org(org_b.id) |> Enum.map(& &1.id) == [
+               b.id
+             ]
+
+      assert EstimationEngine.count_deleted_estimations_for_org(org_a.id) == 0
+
+      # and the other way round
+      {:ok, _} = EstimationEngine.hard_delete_estimation(b)
+      refute Repo.get(Estimation, b.id)
+      assert Repo.get!(Estimation, a.id).deleted_at == nil
     end
   end
 

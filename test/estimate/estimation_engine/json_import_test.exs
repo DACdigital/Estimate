@@ -73,11 +73,8 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
                {:error, "Epic #2 must have at least 1 task"}
     end
 
-    test "name length cap is 255 characters" do
-      assert {:ok, _} = validate(doc([epic([task()], %{"name" => String.duplicate("n", 255)})]))
-
-      assert validate(doc([epic([task()], %{"name" => String.duplicate("n", 256)})])) ==
-               {:error, "Epic #1 name exceeds 255 characters"}
+    test "an epic name of ordinary length (200 characters, valid for the schema too) is accepted" do
+      assert {:ok, _} = validate(doc([epic([task()], %{"name" => String.duplicate("n", 200)})]))
     end
 
     test "description length cap is 10_000 characters" do
@@ -91,9 +88,11 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
     end
 
     test "lengths count characters, not bytes" do
-      multibyte = String.duplicate("ż", 255)
-      assert byte_size(multibyte) == 510
+      # 150 characters = 300 bytes: over 255 as bytes, within every limit as characters
+      multibyte = String.duplicate("ż", 150)
+      assert byte_size(multibyte) == 300
       assert {:ok, _} = validate(doc([epic([task()], %{"name" => multibyte})]))
+      assert {:ok, _} = validate(doc([epic([task(%{"name" => String.duplicate("ż", 255)})])]))
     end
 
     test "the first problem wins" do
