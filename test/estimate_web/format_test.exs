@@ -5,6 +5,41 @@ defmodule EstimateWeb.FormatTest do
 
   defp dec(n), do: Decimal.new(n)
 
+  @eur %{symbol: "€", symbol_position: "prefix"}
+  @pln %{symbol: "zł", symbol_position: "suffix"}
+
+  # input => {nil currency, € prefix, zł suffix}; pinned from the `number`-based implementation
+  @format_cost_table [
+    {"1500", {"$1,500.00", "€1,500.00", "1,500.00zł"}},
+    {"0.5", {"$0.50", "€0.50", "0.50zł"}},
+    {"1234567.891", {"$1,234,567.89", "€1,234,567.89", "1,234,567.89zł"}},
+    {"999.995", {"$1,000.00", "€1,000.00", "1,000.00zł"}},
+    {"0.005", {"$0.01", "€0.01", "0.01zł"}},
+    {"0.004", {"$0.00", "€0.00", "0.00zł"}},
+    {"-1500", {"-$1,500.00", "-€1,500.00", "-1,500.00zł"}},
+    {"-0.5", {"-$0.50", "-€0.50", "-0.50zł"}},
+    {"1E+3", {"$1,000.00", "€1,000.00", "1,000.00zł"}},
+    {"12", {"$12.00", "€12.00", "12.00zł"}},
+    {"1000000", {"$1,000,000.00", "€1,000,000.00", "1,000,000.00zł"}},
+    {"0", {"-", "-", "-"}},
+    {"0.00", {"-", "-", "-"}}
+  ]
+
+  describe "format_cost/2 exact output" do
+    for {input, {plain, eur, pln}} <- @format_cost_table,
+        {mod, mod_name} <- [
+          {EstimateWeb.Format, "Format"},
+          {EstimateWeb.EstimatorLive.Helpers, "EstimatorLive.Helpers"}
+        ] do
+      test "#{mod_name}: #{input}" do
+        d = Decimal.new(unquote(input))
+        assert unquote(mod).format_cost(d, nil) == unquote(plain)
+        assert unquote(mod).format_cost(d, @eur) == unquote(eur)
+        assert unquote(mod).format_cost(d, @pln) == unquote(pln)
+      end
+    end
+  end
+
   describe "format_cost/2" do
     test "zero renders a dash" do
       assert Format.format_cost(dec(0), nil) == "-"
