@@ -61,6 +61,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                   required
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
                 />
+                <.field_errors field={@form[:name]} />
               </div>
 
               <div>
@@ -81,6 +82,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                     class="w-full px-3 py-2 border border-base-content/20 rounded-r-lg text-sm font-mono uppercase"
                   />
                 </div>
+                <.field_errors field={@form[:key]} />
               </div>
 
               <div>
@@ -97,6 +99,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                     Archived
                   </option>
                 </select>
+                <.field_errors field={@form[:status]} />
               </div>
             </div>
 
@@ -120,6 +123,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                 <% end %>
               </select>
               <p class="text-xs text-base-content/40 mt-1">Used as default for new estimations</p>
+              <.field_errors field={@form[:currency_id]} />
             </div>
 
             <%!-- Short Description --%>
@@ -134,6 +138,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                 placeholder="One-liner about the project"
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
               />
+              <.field_errors field={@form[:short_description]} />
             </div>
 
             <%!-- Detailed Description --%>
@@ -147,6 +152,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                 placeholder="Comprehensive scope and details..."
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm resize-none"
               ><%= @form[:detailed_description].value %></textarea>
+              <.field_errors field={@form[:detailed_description]} />
             </div>
 
             <%!-- Repository URL --%>
@@ -161,6 +167,7 @@ defmodule EstimateWeb.ProjectLive.Components.OverviewTab do
                 placeholder="https://github.com/org/repo"
                 class="w-full max-w-md px-3 py-2 border border-base-content/20 rounded-lg text-sm"
               />
+              <.field_errors field={@form[:repository_url]} />
             </div>
 
             <%!-- Customer (readonly) --%>

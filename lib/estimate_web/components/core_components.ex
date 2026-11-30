@@ -902,6 +902,33 @@ defmodule EstimateWeb.CoreComponents do
   end
 
   @doc """
+  The validation errors of one form field, for forms that render their own inputs.
+  Like `<.input>`, shows nothing until the field has been used. The wrapper has the
+  stable id `"<field id>-errors"` and is absent when there is no error.
+
+  ## Examples
+
+      <input name={@form[:key].name} value={@form[:key].value} />
+      <.field_errors field={@form[:key]} />
+  """
+  attr :field, Phoenix.HTML.FormField, required: true
+
+  def field_errors(%{field: field} = assigns) do
+    errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
+
+    assigns =
+      assigns
+      |> assign(:errors, Enum.map(errors, &translate_error/1))
+      |> assign(:id, "#{field.id}-errors")
+
+    ~H"""
+    <div :if={@errors != []} id={@id}>
+      <.error :for={msg <- @errors}>{msg}</.error>
+    </div>
+    """
+  end
+
+  @doc """
   Renders a confirmation modal with error icon, title, message, and confirm/cancel buttons.
 
   ## Examples

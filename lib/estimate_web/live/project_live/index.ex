@@ -137,6 +137,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                   </option>
                 <% end %>
               </select>
+              <.field_errors field={@form[:customer_id]} />
             </div>
 
             <%!-- Project Key (composite display) --%>
@@ -165,6 +166,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                   {@customer_key}-{String.upcase(@form[:key].value || "")}
                 </span>
               </p>
+              <.field_errors field={@form[:key]} />
             </div>
 
             <%!-- Currency --%>
@@ -184,6 +186,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                   </option>
                 <% end %>
               </select>
+              <.field_errors field={@form[:currency_id]} />
             </div>
 
             <%!-- Project Name --%>
@@ -199,6 +202,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                 required
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
               />
+              <.field_errors field={@form[:name]} />
             </div>
 
             <%!-- Short Description --%>
@@ -213,6 +217,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                 placeholder="One-liner about the project"
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
               />
+              <.field_errors field={@form[:short_description]} />
             </div>
 
             <%!-- Detailed Description --%>
@@ -226,6 +231,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                 placeholder="Comprehensive scope and details..."
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm resize-none"
               ><%= @form[:detailed_description].value %></textarea>
+              <.field_errors field={@form[:detailed_description]} />
             </div>
 
             <%!-- Repository URL --%>
@@ -240,6 +246,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                 placeholder="https://github.com/org/repo"
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
               />
+              <.field_errors field={@form[:repository_url]} />
             </div>
 
             <%!-- Status (edit only) --%>
@@ -257,6 +264,7 @@ defmodule EstimateWeb.ProjectLive.Index do
                   Archived
                 </option>
               </select>
+              <.field_errors field={@form[:status]} />
             </div>
           </div>
 

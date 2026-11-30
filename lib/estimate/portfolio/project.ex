@@ -3,7 +3,7 @@ defmodule Estimate.Portfolio.Project do
 
   use Estimate.Schema
   import Ecto.Changeset
-  import Estimate.ChangesetHelpers, only: [validate_name: 2]
+  import Estimate.ChangesetHelpers, only: [normalize_code: 2, validate_name: 2]
 
   @statuses ~w(active archived completed)
 
@@ -38,6 +38,7 @@ defmodule Estimate.Portfolio.Project do
       :customer_id,
       :currency_id
     ])
+    |> normalize_code(:key)
     |> validate_required([:customer_id])
     |> validate_name(200)
     |> validate_inclusion(:status, @statuses)
@@ -50,10 +51,6 @@ defmodule Estimate.Portfolio.Project do
     )
     |> foreign_key_constraint(:currency_id)
     |> unique_constraint([:customer_id, :key])
-    |> update_change(:key, fn
-      nil -> nil
-      val -> String.upcase(val)
-    end)
   end
 
   def statuses, do: @statuses

@@ -3,7 +3,7 @@ defmodule Estimate.CRM.Customer do
 
   use Estimate.Schema
   import Ecto.Changeset
-  import Estimate.ChangesetHelpers, only: [validate_name: 2]
+  import Estimate.ChangesetHelpers, only: [normalize_code: 2, validate_name: 2]
 
   schema "customers" do
     field :key, :string
@@ -30,6 +30,8 @@ defmodule Estimate.CRM.Customer do
       :description,
       :default_currency_id
     ])
+    |> normalize_code(:key)
+    |> normalize_code(:country)
     |> validate_required([:key])
     |> validate_name(200)
     |> validate_length(:key, min: 2, max: 20)
@@ -41,10 +43,5 @@ defmodule Estimate.CRM.Customer do
     )
     |> foreign_key_constraint(:default_currency_id)
     |> unique_constraint([:organization_id, :key], error_key: :key)
-    |> update_change(:key, &String.upcase/1)
-    |> update_change(:country, fn
-      nil -> nil
-      val -> String.upcase(val)
-    end)
   end
 end

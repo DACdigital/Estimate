@@ -134,6 +134,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                   required
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm font-mono uppercase"
                 />
+                <.field_errors field={@form[:key]} />
               </div>
               <div>
                 <label class="block text-xs font-medium text-base-content/60 mb-1.5">
@@ -147,6 +148,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                   required
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
                 />
+                <.field_errors field={@form[:name]} />
               </div>
             </div>
             <div class="grid grid-cols-2 gap-4">
@@ -160,6 +162,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                   maxlength="2"
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm uppercase"
                 />
+                <.field_errors field={@form[:country]} />
               </div>
               <div>
                 <label class="block text-xs font-medium text-base-content/60 mb-1.5">Website</label>
@@ -170,6 +173,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                   placeholder="https://acme.com"
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
                 />
+                <.field_errors field={@form[:website_url]} />
               </div>
             </div>
             <div>
@@ -190,6 +194,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                   </option>
                 <% end %>
               </select>
+              <.field_errors field={@form[:default_currency_id]} />
             </div>
             <div>
               <label class="block text-xs font-medium text-base-content/60 mb-1.5">Description</label>
@@ -199,6 +204,7 @@ defmodule EstimateWeb.CustomerLive.Index do
                 placeholder="Brief description..."
                 class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm resize-none"
               ><%= @form[:description].value %></textarea>
+              <.field_errors field={@form[:description]} />
             </div>
           </div>
           <div class="mt-6 flex justify-end gap-3">

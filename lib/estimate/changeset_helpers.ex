@@ -24,6 +24,18 @@ defmodule Estimate.ChangesetHelpers do
   end
 
   @doc """
+  Trims and upper-cases the changed value of `field` so that a format rule that
+  follows validates what will be stored. Call it BEFORE the validations.
+  """
+  @spec normalize_code(Ecto.Changeset.t(), atom()) :: Ecto.Changeset.t()
+  def normalize_code(changeset, field) do
+    update_change(changeset, field, fn
+      value when is_binary(value) -> value |> String.trim() |> String.upcase()
+      other -> other
+    end)
+  end
+
+  @doc """
   The project's standard `:name` rule: required and 1..`max` characters.
   Callers that require other fields call `validate_required/2` for those first.
   """
