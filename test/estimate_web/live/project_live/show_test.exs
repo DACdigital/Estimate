@@ -1955,9 +1955,13 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
       {:ok, lv, _} =
         live(log_in_user(conn, owner), ~p"/org/#{org.id}/projects/#{project.id}/collaborators")
 
+      before_id = role_form_id(lv, editor_collab.id)
+
       render_click(lv, "change_collaborator_role", %{"id" => editor_collab.id, "role" => "viewer"})
 
-      assert selected_role_value(lv, role_form_id(lv, editor_collab.id)) == "viewer"
+      # unchanged id: the select is not replaced, so keyboard focus survives
+      assert role_form_id(lv, editor_collab.id) == before_id
+      assert selected_role_value(lv, before_id) == "viewer"
     end
   end
 

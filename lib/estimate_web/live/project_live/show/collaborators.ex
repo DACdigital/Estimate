@@ -103,12 +103,14 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
             {:noreply,
              socket
              |> refresh_collaborators()
+             |> bump_collaborators_rev()
              |> put_flash(:error, "Cannot demote the last project owner")}
 
           {:error, _} ->
             {:noreply,
              socket
              |> refresh_collaborators()
+             |> bump_collaborators_rev()
              |> put_flash(:error, "Could not update role")}
         end
       else
@@ -182,7 +184,6 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
     org_id = socket.assigns.org_id
 
     socket
-    |> bump_collaborators_rev()
     |> assign(:collaborators, Portfolio.list_collaborators(project_id))
     |> assign(:available_members, Portfolio.list_available_members(project_id, org_id))
   end
