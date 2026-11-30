@@ -28,6 +28,14 @@ defmodule EstimateWeb.SettingsLive.Members.Roster do
             {:error, :invalid_role} ->
               {:noreply, put_flash(socket, :error, "Invalid role")}
 
+            {:error, :not_found} ->
+              members = Organizations.list_organization_members(socket.assigns.org_id)
+
+              {:noreply,
+               socket
+               |> put_flash(:error, "This member was already removed")
+               |> assign(:members, members)}
+
             {:error, _} ->
               {:noreply, put_flash(socket, :error, "Could not update role")}
           end

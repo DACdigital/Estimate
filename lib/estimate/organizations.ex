@@ -274,12 +274,47 @@ defmodule Estimate.Organizations do
     |> Repo.one()
   end
 
+  @doc """
+  Changes a member's role (to an assignable one; never to or from "owner").
+
+  The row is re-read under a single-row lock (by id, within the membership's
+  organization) so a struct from a stale list cannot update a vanished row or
+  demote someone who became the owner meanwhile.
+
+  Returns `{:ok, membership} | {:error, :invalid_role} | {:error, :not_found} | {:error, Ecto.Changeset.t()}`.
+  """
   def update_membership_role(%Membership{} = membership, role) do
     if role in Membership.assignable_roles() do
-      membership |> Membership.changeset(%{role: role}) |> Repo.update()
+      Repo.ensure_org_context(fn ->
+        Repo.transaction(fn ->
+          case lock_membership(membership) do
+            nil -> Repo.rollback(:not_found)
+            %Membership{role: "owner"} -> Repo.rollback(:invalid_role)
+            fresh -> update_locked_role(fresh, role)
+          end
+        end)
+      end)
     else
       {:error, :invalid_role}
     end
+  end
+
+  defp update_locked_role(fresh, role) do
+    case fresh |> Membership.changeset(%{role: role}) |> Repo.update() do
+      {:ok, updated} -> updated
+      {:error, changeset} -> Repo.rollback(changeset)
+    end
+  end
+
+  # Single-row FOR UPDATE on the membership itself (no collaborator rows, so no
+  # new lock ordering); must run inside a transaction.
+  defp lock_membership(%Membership{id: id, organization_id: org_id}) do
+    Repo.one(
+      from(m in Membership,
+        where: m.id == ^id and m.organization_id == ^org_id,
+        lock: "FOR UPDATE"
+      )
+    )
   end
 
   @doc """

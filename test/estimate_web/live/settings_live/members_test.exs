@@ -348,6 +348,27 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
       assert html =~ "Member not found"
     end
 
+    test "a member removed meanwhile: flash, row dropped, the next change still works", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{membership: gone} = add_member(org, "member")
+      %{user: other, membership: other_m} = add_member(org, "member")
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+      assert has_element?(lv, "#member-#{gone.id}")
+
+      Estimate.Repo.delete!(gone)
+      html = render_click(lv, "change_member_role", %{"id" => gone.id, "role" => "admin"})
+
+      assert html =~ "This member was already removed"
+      refute has_element?(lv, "#member-#{gone.id}")
+
+      html = render_click(lv, "change_member_role", %{"id" => other_m.id, "role" => "admin"})
+      assert html =~ "Role updated"
+      assert Organizations.get_user_membership(other.id, org.id).role == "admin"
+    end
+
     test "flashes Invalid role for a non-assignable role", %{conn: conn, org: org, owner: owner} do
       %{membership: m} = add_member(org, "member")
       {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
