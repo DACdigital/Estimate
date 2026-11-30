@@ -52,6 +52,47 @@ defmodule EstimateWeb.UserAuthTest do
       assert UserAuth.safe_return_to(nil) == nil
       assert UserAuth.safe_return_to(%{}) == nil
     end
+
+    test "accepts ordinary local paths including percent-encoding" do
+      for path <- ["/", "/org/abc/projects?x=1#y", "/a%20b", "/a/b?q=a%2Fb"] do
+        assert UserAuth.safe_return_to(path) == path
+      end
+    end
+
+    # Browsers strip tab/CR/LF from URLs before parsing, so "/\n//evil.example" becomes
+    # "///evil.example" and leaves the site. Phoenix's redirect(to:) raises on some of
+    # these (HTTP 500), so the guard must reject them first.
+    test "rejects control characters, whitespace and backslashes anywhere" do
+      for path <- [
+            "/\n//evil.example",
+            "/\t/evil.example",
+            "/\r/evil",
+            "/ /evil",
+            "/a b",
+            "/ok\n",
+            "/\0x",
+            "/\x7Fx",
+            "/a b",
+            "/a\\b",
+            <<"/", 0xFF>>,
+            "/\\evil"
+          ] do
+        assert UserAuth.safe_return_to(path) == nil, "should reject #{inspect(path)}"
+      end
+    end
+
+    # Browsers do not decode "%09" in a path, but Phoenix's redirect(to:) treats "/%09" as
+    # unsafe and raises (HTTP 500). The guard therefore rejects it first, so every value
+    # it returns is one Phoenix will redirect to.
+    test "rejects \"/%09\" (Phoenix would raise on it) and returns only redirectable values" do
+      assert UserAuth.safe_return_to("/%09/evil.example") == nil
+      assert UserAuth.safe_return_to("/a/%09/b") == nil
+
+      for path <- ["/", "/a%20b", "/org/abc/projects?x=1#y"] do
+        conn = Phoenix.Controller.redirect(Phoenix.ConnTest.build_conn(), to: path)
+        assert conn.status == 302
+      end
+    end
   end
 
   # The compile-time route check is a runtime-callable hook; calling it makes

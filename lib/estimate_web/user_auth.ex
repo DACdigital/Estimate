@@ -108,11 +108,17 @@ defmodule EstimateWeb.UserAuth do
 
   defp maybe_store_return_to(conn), do: conn
 
+  # Browsers strip tab/CR/LF from URLs before parsing, so "/\n//host" would leave the
+  # site. Reject control characters, any whitespace and backslashes outright, plus
+  # "/%09", which Phoenix's redirect(to:) refuses (it would raise -> HTTP 500).
+  @unsafe_return_to ~r/[\x00-\x1F\x7F\\\s]|\/%09/u
+
   @doc "Validates a return_to path is safe (local, no open redirect)."
   def safe_return_to("/" <> rest = path) do
     uri = URI.parse(path)
 
-    if is_nil(uri.host) and is_nil(uri.scheme) and not String.starts_with?(rest, ["/", "\\"]) do
+    if is_nil(uri.host) and is_nil(uri.scheme) and not String.starts_with?(rest, "/") and
+         String.valid?(path) and not Regex.match?(@unsafe_return_to, path) do
       path
     end
   end

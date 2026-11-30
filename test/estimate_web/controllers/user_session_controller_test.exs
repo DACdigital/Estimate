@@ -43,6 +43,21 @@ defmodule EstimateWeb.UserSessionControllerTest do
       assert redirected_to(conn) == ~p"/users/log_in"
     end
 
+    test "a control-character return_to is ignored: 302 to the default path, no 500" do
+      user = user_fixture()
+
+      for bad <- ["/\n//evil.example", "/\t/evil.example", "/\r/evil"] do
+        conn =
+          post(build_conn(), ~p"/users/log_in", %{
+            "user" => %{"email" => user.email, "password" => valid_user_password()},
+            "return_to" => bad
+          })
+
+        assert conn.status == 302
+        assert redirected_to(conn) == ~p"/organizations"
+      end
+    end
+
     test "invalid credentials preserve a safe return_to", %{conn: conn} do
       user = user_fixture()
 
