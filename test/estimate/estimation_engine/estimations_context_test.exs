@@ -282,6 +282,22 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       assert Repo.get(Estimation, estimation.id)
     end
 
+    test "purging twice, or restoring then purging, answers :not_found for the stale struct", %{
+      project: project
+    } do
+      {:ok, deleted} = EstimationEngine.soft_delete_estimation(estimation_fixture(project))
+
+      assert {:ok, _} = EstimationEngine.hard_delete_estimation(deleted)
+      assert EstimationEngine.hard_delete_estimation(deleted) == {:error, :not_found}
+      assert EstimationEngine.restore_estimation(deleted) == {:error, :not_found}
+
+      {:ok, deleted2} = EstimationEngine.soft_delete_estimation(estimation_fixture(project))
+      assert {:ok, _} = EstimationEngine.restore_estimation(deleted2)
+      assert EstimationEngine.hard_delete_estimation(deleted2) == {:error, :not_found}
+      assert EstimationEngine.restore_estimation(deleted2) == {:error, :not_found}
+      assert Repo.get!(Estimation, deleted2.id).deleted_at == nil
+    end
+
     test "purge removes the estimation with everything under it and from search; a sibling stays intact",
          %{org: org, project: project} do
       estimation = estimation_fixture(project, %{name: "Tapirine"})

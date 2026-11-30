@@ -123,6 +123,9 @@ defmodule EstimateWeb.SettingsLive.Trash do
              |> assign(:deleted_estimations, deleted)
              |> put_flash(:info, "Estimation restored")}
 
+          {:error, :not_found} ->
+            {:noreply, gone(socket)}
+
           {:error, _} ->
             {:noreply, put_flash(socket, :error, "Could not restore estimation")}
         end
@@ -155,6 +158,9 @@ defmodule EstimateWeb.SettingsLive.Trash do
              |> assign(:permanently_deleting, nil)
              |> put_flash(:info, "Estimation permanently deleted")}
 
+          {:error, :not_found} ->
+            {:noreply, gone(socket)}
+
           {:error, _} ->
             {:noreply,
              socket
@@ -168,5 +174,16 @@ defmodule EstimateWeb.SettingsLive.Trash do
          |> assign(:permanently_deleting, nil)}
       end
     end)
+  end
+
+  # Another admin purged or restored it meanwhile: say so and refresh the list.
+  defp gone(socket) do
+    socket
+    |> assign(
+      :deleted_estimations,
+      EstimationEngine.list_deleted_estimations_for_org(socket.assigns.org_id, 50)
+    )
+    |> assign(:permanently_deleting, nil)
+    |> put_flash(:error, "This estimation is no longer in the trash")
   end
 end

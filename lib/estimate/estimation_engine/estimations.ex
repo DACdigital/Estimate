@@ -180,14 +180,20 @@ defmodule Estimate.EstimationEngine.Estimations do
   Restores a soft-deleted estimation, auto-marking it current if the project
   has no current estimation.
 
-  Returns `{:ok, estimation} | {:error, :not_deleted} | {:error, :project_not_found} | {:error, Ecto.Changeset.t()}`.
+  Re-reads the row under lock, so a stale struct (purged or already restored
+  by someone else) answers `{:error, :not_found}` instead of raising.
+
+  Returns `{:ok, estimation} | {:error, :not_deleted} | {:error, :not_found} | {:error, :project_not_found} | {:error, Ecto.Changeset.t()}`.
   """
   def restore_estimation(%Estimation{deleted_at: nil}), do: {:error, :not_deleted}
 
   def restore_estimation(%Estimation{} = estimation) do
     Repo.ensure_org_context(fn ->
       Ecto.Multi.new()
-      |> Ecto.Multi.update(:restore, Estimation.restore_changeset(estimation))
+      |> Ecto.Multi.run(:trashed, fn _repo, _ -> lock_trashed(estimation.id) end)
+      |> Ecto.Multi.update(:restore, fn %{trashed: trashed} ->
+        Estimation.restore_changeset(trashed)
+      end)
       |> Ecto.Multi.run(:auto_current, fn _repo, %{restore: restored} ->
         maybe_auto_set_current(restored)
       end)
@@ -206,19 +212,40 @@ defmodule Estimate.EstimationEngine.Estimations do
 
   def hard_delete_estimation(%Estimation{deleted_at: nil}), do: {:error, :not_deleted}
 
+  @doc """
+  Permanently deletes a trashed estimation. Re-reads the row under lock: a
+  stale struct (already purged, or restored meanwhile) answers
+  `{:error, :not_found}` instead of raising.
+  """
   def hard_delete_estimation(%Estimation{} = estimation) do
     Repo.ensure_org_context(fn ->
-      result = Repo.delete(estimation)
+      Ecto.Multi.new()
+      |> Ecto.Multi.run(:trashed, fn _repo, _ -> lock_trashed(estimation.id) end)
+      |> Ecto.Multi.delete(:delete, fn %{trashed: trashed} -> trashed end)
+      |> Repo.transaction()
+      |> case do
+        {:ok, %{delete: deleted}} ->
+          Search.remove_index("estimation", deleted.id)
+          {:ok, deleted}
 
-      case result do
-        {:ok, estimation} ->
-          Search.remove_index("estimation", estimation.id)
-          {:ok, estimation}
-
-        error ->
-          error
+        {:error, _op, reason, _} ->
+          {:error, reason}
       end
     end)
+  end
+
+  # The estimation, only while it is still in the trash, locked for the rest of
+  # the transaction (single-row lock; no membership/collaborator rows involved).
+  defp lock_trashed(id) do
+    case Repo.one(
+           from(e in Estimation,
+             where: e.id == ^id and not is_nil(e.deleted_at),
+             lock: "FOR UPDATE"
+           )
+         ) do
+      nil -> {:error, :not_found}
+      trashed -> {:ok, trashed}
+    end
   end
 
   def list_deleted_estimations(project_id) do

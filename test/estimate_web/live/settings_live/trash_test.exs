@@ -134,6 +134,73 @@ defmodule EstimateWeb.SettingsLive.TrashTest do
     end
   end
 
+  describe "an estimation another admin already purged or restored" do
+    test "restore: flash, row gone from the list, the next restore still works", %{
+      conn: conn,
+      org: org,
+      user: user
+    } do
+      stale = deleted_estimation(user, %{"name" => "Stale One"})
+      other = deleted_estimation(user, %{"name" => "Other One"})
+      {:ok, lv, _} = live(conn, trash_path(org))
+
+      Repo.delete!(stale)
+      render_click(lv, "restore_estimation", %{"id" => stale.id})
+
+      assert has_element?(lv, "#flash-error", "This estimation is no longer in the trash")
+      refute render(lv) =~ "Stale One"
+
+      lv
+      |> element("button[phx-click=restore_estimation][phx-value-id='#{other.id}']")
+      |> render_click()
+
+      assert Repo.get!(Estimation, other.id).deleted_at == nil
+    end
+
+    test "restore of one restored meanwhile is refused the same way", %{
+      conn: conn,
+      org: org,
+      user: user
+    } do
+      stale = deleted_estimation(user, %{"name" => "Restored Elsewhere"})
+      {:ok, lv, _} = live(conn, trash_path(org))
+
+      {:ok, _} = EstimationEngine.restore_estimation(stale)
+      render_click(lv, "restore_estimation", %{"id" => stale.id})
+
+      assert has_element?(lv, "#flash-error", "no longer in the trash")
+      refute render(lv) =~ "Restored Elsewhere"
+    end
+
+    test "purge: flash, confirmation closed, row gone, view usable", %{
+      conn: conn,
+      org: org,
+      user: user
+    } do
+      stale = deleted_estimation(user, %{"name" => "Purged Elsewhere"})
+      other = deleted_estimation(user, %{"name" => "Still Here"})
+      {:ok, lv, _} = live(conn, trash_path(org))
+
+      lv
+      |> element("button[phx-click=confirm_permanent_delete][phx-value-id='#{stale.id}']")
+      |> render_click()
+
+      Repo.delete!(stale)
+      lv |> element("button[phx-click=permanent_delete_estimation]") |> render_click()
+
+      assert has_element?(lv, "#flash-error", "This estimation is no longer in the trash")
+      refute render(lv) =~ "Purged Elsewhere"
+      refute render(lv) =~ "Permanently delete"
+
+      lv
+      |> element("button[phx-click=confirm_permanent_delete][phx-value-id='#{other.id}']")
+      |> render_click()
+
+      lv |> element("button[phx-click=permanent_delete_estimation]") |> render_click()
+      refute Repo.get(Estimation, other.id)
+    end
+  end
+
   describe "non-admin" do
     test "a member is redirected to the dashboard with an error and the rail hides Trash", %{
       org: org,
