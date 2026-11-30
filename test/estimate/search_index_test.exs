@@ -1,0 +1,341 @@
+defmodule Estimate.SearchIndexTest do
+  use Estimate.DataCase, async: true
+
+  import Estimate.{AccountsFixtures, CRMFixtures, EstimationEngineFixtures, PortfolioFixtures}
+
+  alias Estimate.{EstimationEngine, Search}
+  alias Estimate.EstimationEngine.Estimation
+  alias Estimate.Portfolio.Project
+  alias Estimate.Search.SearchIndex
+
+  setup do
+    %{user: owner, organization: org} = user_with_organization_fixture()
+    %{owner: owner, org: org}
+  end
+
+  defp index_rows(org),
+    do:
+      Repo.all(
+        from(s in SearchIndex,
+          where: s.organization_id == ^org.id,
+          order_by: [s.searchable_type, s.title],
+          select: {s.searchable_type, s.title}
+        )
+      )
+
+  describe "indexing on writes" do
+    test "customer, project and estimation each get one row with title, subtitle and path ids",
+         %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Gryphonia", "key" => "GRY"})
+      project = project_fixture(customer, owner, %{"name" => "Hippogriff"})
+      estimation = estimation_fixture(project, %{name: "Chimera plan"})
+
+      assert index_rows(org) == [
+               {"customer", "Gryphonia"},
+               {"estimation", "Chimera plan"},
+               {"project", "Hippogriff"}
+             ]
+
+      by_type = Map.new(Repo.all(SearchIndex), &{&1.searchable_type, &1})
+
+      assert by_type["customer"].subtitle == "GRY"
+      assert by_type["customer"].path_ids == %{"customer_id" => customer.id}
+      assert by_type["project"].subtitle == "Gryphonia"
+
+      assert by_type["project"].path_ids == %{
+               "customer_id" => customer.id,
+               "project_id" => project.id
+             }
+
+      assert by_type["estimation"].subtitle == "Gryphonia / Hippogriff"
+
+      assert by_type["estimation"].path_ids ==
+               %{
+                 "customer_id" => customer.id,
+                 "project_id" => project.id,
+                 "estimation_id" => estimation.id
+               }
+    end
+
+    test "indexing the same entity again replaces its row instead of adding one", %{org: org} do
+      customer = customer_fixture(org, %{"name" => "Original"})
+      renamed = %{customer | name: "Renamed"}
+
+      assert {:ok, _} = Search.index_customer(renamed)
+      assert {:ok, _} = Search.index_customer(renamed)
+
+      assert index_rows(org) == [{"customer", "Renamed"}]
+    end
+
+    test "an estimation is findable by the names of its epics and tasks", %{
+      org: org,
+      owner: owner
+    } do
+      estimation = estimation_fixture(project_fixture(nil, owner), %{name: "Plain"})
+      epic = epic_fixture(estimation, %{name: "Kraken epic"})
+      {:ok, _} = EstimationEngine.create_task(%{"name" => "Leviathan task", "epic_id" => epic.id})
+
+      assert [%{type: "estimation", id: id}] = Search.search(org.id, "Leviathan")
+      assert id == estimation.id
+    end
+
+    test "index_project/1 and index_estimation/1 look the parent up when it is not loaded",
+         %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Parentco"})
+      project = project_fixture(customer, owner, %{"name" => "Childproject"})
+      estimation = estimation_fixture(project, %{name: "Grandchild"})
+      Repo.delete_all(SearchIndex)
+
+      assert {:ok, _} = Search.index_project(%{Repo.get!(Project, project.id) | customer: nil})
+
+      assert {:ok, _} =
+               Search.index_estimation(%{Repo.get!(Estimation, estimation.id) | project: nil})
+
+      assert index_rows(org) == [{"estimation", "Grandchild"}, {"project", "Childproject"}]
+      assert Repo.get_by!(SearchIndex, searchable_type: "project").subtitle == "Parentco"
+    end
+
+    test "a missing parent is reported, not raised", %{org: org, owner: owner} do
+      project = project_fixture(nil, owner)
+      estimation = estimation_fixture(project)
+      Repo.delete_all(SearchIndex)
+
+      ghost_project = %{
+        Repo.get!(Project, project.id)
+        | customer: nil,
+          customer_id: Ecto.UUID.generate()
+      }
+
+      ghost_estimation = %{
+        Repo.get!(Estimation, estimation.id)
+        | project: nil,
+          project_id: Ecto.UUID.generate()
+      }
+
+      assert Search.index_project(ghost_project) == {:error, :customer_not_found}
+      assert Search.index_estimation(ghost_estimation) == {:error, :project_not_found}
+      assert index_rows(org) == []
+    end
+  end
+
+  describe "removal" do
+    test "remove_index/2 removes only that entity", %{org: org} do
+      keep = customer_fixture(org, %{"name" => "Keeper"})
+      drop = customer_fixture(org, %{"name" => "Dropper"})
+
+      assert Search.remove_index("customer", drop.id) == :ok
+      assert Search.remove_index("customer", Ecto.UUID.generate()) == :ok
+
+      assert index_rows(org) == [{"customer", "Keeper"}]
+      assert keep.id
+    end
+
+    test "remove_index_for_project/1 removes the project's estimations but not the project row or other projects' estimations",
+         %{owner: owner, org: org} do
+      customer = customer_fixture(org, %{"name" => "Cust"})
+      p1 = project_fixture(customer, owner, %{"name" => "P1"})
+      p2 = project_fixture(customer, owner, %{"name" => "P2"})
+      estimation_fixture(p1, %{name: "E1"})
+      estimation_fixture(p2, %{name: "E2"})
+
+      assert Search.remove_index_for_project(p1.id) == :ok
+
+      assert index_rows(org) == [
+               {"customer", "Cust"},
+               {"estimation", "E2"},
+               {"project", "P1"},
+               {"project", "P2"}
+             ]
+    end
+
+    test "remove_index_for_customer/1 removes that customer's projects and estimations, not the customer row",
+         %{owner: owner, org: org} do
+      gone = customer_fixture(org, %{"name" => "Gone"})
+      stays = customer_fixture(org, %{"name" => "Stays"})
+      estimation_fixture(project_fixture(gone, owner, %{"name" => "GP"}), %{name: "GE"})
+      estimation_fixture(project_fixture(stays, owner, %{"name" => "SP"}), %{name: "SE"})
+
+      assert Search.remove_index_for_customer(gone.id) == :ok
+
+      assert index_rows(org) ==
+               [
+                 {"customer", "Gone"},
+                 {"customer", "Stays"},
+                 {"estimation", "SE"},
+                 {"project", "SP"}
+               ]
+    end
+  end
+
+  describe "search/3" do
+    setup %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Zymurgy Corp", "key" => "ZYM"})
+      project = project_fixture(customer, owner, %{"name" => "Zymurgy Portal"})
+      estimation = estimation_fixture(project, %{name: "Zymurgy Estimate"})
+      %{customer: customer, project: project, estimation: estimation}
+    end
+
+    test "finds every entity type, each result carrying type, id, title, subtitle, path_ids and rank",
+         %{org: org, customer: customer, project: project, estimation: estimation} do
+      results = Search.search(org.id, "Zymurgy")
+
+      assert results |> Enum.map(& &1.type) |> Enum.sort() == [
+               "customer",
+               "estimation",
+               "project"
+             ]
+
+      assert results |> Enum.map(& &1.id) |> Enum.sort() ==
+               Enum.sort([customer.id, project.id, estimation.id])
+
+      est = Enum.find(results, &(&1.type == "estimation"))
+      assert est.title == "Zymurgy Estimate"
+      assert est.subtitle == "Zymurgy Corp / Zymurgy Portal"
+      assert est.path_ids["estimation_id"] == estimation.id
+      assert is_float(est.rank) and est.rank > 0
+    end
+
+    test "types filter narrows the result; an empty list does not", %{org: org} do
+      assert Search.search(org.id, "Zymurgy", types: ["project"]) |> Enum.map(& &1.type) == [
+               "project"
+             ]
+
+      assert Search.search(org.id, "Zymurgy", types: ["project", "customer"])
+             |> Enum.map(& &1.type)
+             |> Enum.sort() ==
+               ["customer", "project"]
+
+      assert length(Search.search(org.id, "Zymurgy", types: [])) == 3
+      assert Search.search(org.id, "Zymurgy", types: ["estimation"]) |> length() == 1
+    end
+
+    test "limit caps the number of results, 8 by default", %{org: org, owner: owner} do
+      assert length(Search.search(org.id, "Zymurgy", limit: 2)) == 2
+      assert length(Search.search(org.id, "Zymurgy", limit: 1)) == 1
+
+      customer = customer_fixture(org, %{"name" => "Many"})
+      for i <- 1..10, do: project_fixture(customer, owner, %{"name" => "Zymurgy extra #{i}"})
+      assert length(Search.search(org.id, "Zymurgy")) == 8
+      assert length(Search.search(org.id, "Zymurgy", limit: 20)) == 13
+    end
+
+    test "matches word prefixes, trims the query and ignores a query shorter than 2 characters",
+         %{org: org} do
+      assert length(Search.search(org.id, "zymur", types: ["customer"])) == 1
+      assert length(Search.search(org.id, "   Zymurgy   ", types: ["customer"])) == 1
+      assert Search.search(org.id, "z") == []
+      assert Search.search(org.id, " z ") == []
+      assert Search.search(org.id, "") == []
+    end
+
+    test "a query of only punctuation matches nothing and does not raise", %{org: org} do
+      assert Search.search(org.id, "!!") == []
+      assert Search.search(org.id, "--") == []
+    end
+
+    test "tolerates a typo through trigram similarity", %{org: org} do
+      assert [%{type: "customer"}] = Search.search(org.id, "Zymurgi Corp", types: ["customer"])
+    end
+
+    test "an oversized query is cut down and still matches on its leading words", %{org: org} do
+      oversized = "Zymurgy" <> String.duplicate(" ", 250) <> "unmatchableword"
+      assert [%{type: "customer"}] = Search.search(org.id, oversized, types: ["customer"])
+    end
+
+    test "shows no soft-deleted estimation", %{org: org, estimation: estimation} do
+      {:ok, _} = EstimationEngine.soft_delete_estimation(estimation)
+
+      assert Search.search(org.id, "Zymurgy") |> Enum.map(& &1.type) |> Enum.sort() == [
+               "customer",
+               "project"
+             ]
+    end
+  end
+
+  describe "organization isolation under row-level security" do
+    test "an org's search only returns its own entities, whichever org id is asked for", %{
+      org: org,
+      owner: owner
+    } do
+      customer_fixture(org, %{"name" => "Twinname Inc"})
+
+      project_fixture(customer_fixture(org, %{"name" => "Mine"}), owner, %{
+        "name" => "Twinname project"
+      })
+
+      %{user: other_owner, organization: other} = user_with_organization_fixture()
+      customer_fixture(other, %{"name" => "Twinname Other"})
+      project_fixture(nil, other_owner, %{"name" => "Twinname elsewhere"})
+
+      Repo.assume_app_role()
+      Repo.put_org_id(org.id)
+      Repo.put_user_id(owner.id)
+
+      mine = Search.search(org.id, "Twinname")
+      assert mine |> Enum.map(& &1.title) |> Enum.sort() == ["Twinname Inc", "Twinname project"]
+
+      # RLS also hides the other org when its id is passed explicitly
+      assert Search.search(other.id, "Twinname") == []
+    end
+  end
+
+  describe "reindex_all/1" do
+    test "rebuilds an emptied index for one organization only, without soft-deleted estimations",
+         %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Rebuildco"})
+      project = project_fixture(customer, owner, %{"name" => "Rebuildproject"})
+      estimation_fixture(project, %{name: "Rebuildplan"})
+      trashed = estimation_fixture(project, %{name: "Rebuildtrash"})
+      {:ok, _} = EstimationEngine.soft_delete_estimation(trashed)
+
+      %{user: other_owner, organization: other} = user_with_organization_fixture()
+
+      _ =
+        project_fixture(customer_fixture(other, %{"name" => "Otherorg"}), other_owner, %{
+          "name" => "Otherproject"
+        })
+
+      Repo.delete_all(SearchIndex)
+      assert Search.search(org.id, "Rebuild") == []
+
+      assert Search.reindex_all(org.id) == :ok
+
+      assert index_rows(org) ==
+               [
+                 {"customer", "Rebuildco"},
+                 {"estimation", "Rebuildplan"},
+                 {"project", "Rebuildproject"}
+               ]
+
+      assert index_rows(other) == []
+    end
+
+    test "re-running it does not duplicate rows", %{org: org} do
+      customer_fixture(org, %{"name" => "Idempotent"})
+      assert Search.reindex_all(org.id) == :ok
+      assert Search.reindex_all(org.id) == :ok
+      assert index_rows(org) == [{"customer", "Idempotent"}]
+    end
+  end
+
+  describe "SearchIndex schema" do
+    test "types/0 and the changeset's type check" do
+      assert SearchIndex.types() == ~w(customer project estimation)
+
+      changeset =
+        SearchIndex.changeset(%SearchIndex{}, %{
+          organization_id: Ecto.UUID.generate(),
+          searchable_type: "invoice",
+          searchable_id: Ecto.UUID.generate(),
+          title: "t",
+          content: "c"
+        })
+
+      assert %{searchable_type: ["is invalid"]} = errors_on(changeset)
+
+      assert %{title: ["can't be blank"], content: ["can't be blank"]} =
+               errors_on(SearchIndex.changeset(%SearchIndex{}, %{searchable_type: "customer"}))
+               |> Map.take([:title, :content])
+    end
+  end
+end
