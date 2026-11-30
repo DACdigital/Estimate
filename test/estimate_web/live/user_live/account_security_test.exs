@@ -55,6 +55,25 @@ defmodule EstimateWeb.UserLive.AccountSecurityTest do
       assert html =~ "Save these backup codes in a safe place"
       assert is_nil(Estimate.Repo.get!(Membership, membership.id).totp_required_by)
     end
+
+    # Deterministic reproduction of the old flake: a code generated in the
+    # previous 30s period (what a period rollover between generating and
+    # verifying produces) is rejected, because no grace window is accepted.
+    test "a code from the previous period is rejected", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/account/two-factor/setup")
+      secret = :sys.get_state(lv.pid).socket.assigns.secret
+      lv |> element("button", "Next") |> render_click()
+
+      stale = NimbleTOTP.verification_code(secret, time: System.os_time(:second) - 30)
+
+      html =
+        lv
+        |> form(~s(form[phx-submit="verify_code"]), %{"code" => stale})
+        |> render_submit()
+
+      assert html =~ "Invalid code"
+      refute User.totp_enabled?(Estimate.Accounts.get_user!(user.id))
+    end
   end
 
   describe "account settings — disable 2FA" do

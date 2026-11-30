@@ -71,8 +71,35 @@ defmodule Estimate.AccountsFixtures do
     %{user: user, secret: secret, backup_codes: plain_codes}
   end
 
-  @doc "A currently-valid 6-digit TOTP code for the given raw secret."
-  def valid_totp_code(secret), do: NimbleTOTP.verification_code(secret)
+  # A code is only valid inside its 30s period (production accepts no grace
+  # window). If the period is about to end, the code could roll over between
+  # generation here and verification in another process, so wait (via a timer
+  # message, not a sleep) for the next period before generating.
+  @totp_period 30
+  @totp_min_remaining 3
+
+  @doc """
+  A currently-valid 6-digit TOTP code for the given raw secret, generated with
+  at least #{@totp_min_remaining}s left in its period so it is still valid when
+  the code under test verifies it.
+  """
+  def valid_totp_code(secret) do
+    remaining = @totp_period - rem(System.os_time(:second), @totp_period)
+
+    if remaining < @totp_min_remaining do
+      # Wake just after the boundary (ms granularity), then regenerate.
+      wait_ms = remaining * 1000 - rem(System.os_time(:millisecond), 1000) + 50
+      Process.send_after(self(), :totp_next_period, wait_ms)
+
+      receive do
+        :totp_next_period -> :ok
+      end
+
+      valid_totp_code(secret)
+    else
+      NimbleTOTP.verification_code(secret)
+    end
+  end
 
   @doc """
   `enable_totp/3` stamps `totp_last_used_at` at enrollment time (the enrollment
