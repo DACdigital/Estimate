@@ -60,6 +60,7 @@ defmodule Estimate.Accounts.Organization do
   def ai_settings_changeset(organization, attrs) do
     organization
     |> cast(attrs, [:openrouter_api_key, :openrouter_model, :openrouter_system_prompt])
+    |> Estimate.ChangesetHelpers.validate_column_length([:openrouter_model])
     |> encrypt_api_key()
   end
 
@@ -74,6 +75,12 @@ defmodule Estimate.Accounts.Organization do
       :smtp_from_email
     ])
     |> validate_format(:smtp_from_email, ~r/^[^\s]+@[^\s]+$/, message: "must be a valid email")
+    |> Estimate.ChangesetHelpers.validate_column_length([
+      :smtp_host,
+      :smtp_username,
+      :smtp_from_name,
+      :smtp_from_email
+    ])
     |> validate_number(:smtp_port, greater_than: 0, less_than_or_equal_to: 65_535)
     |> encrypt_smtp_password()
   end

@@ -31,6 +31,7 @@ defmodule Estimate.Portfolio.ProjectRole do
       :project_id
     ])
     |> validate_required([:name, :abbreviation, :project_id])
+    |> Estimate.ChangesetHelpers.validate_column_length([:name])
     |> validate_length(:abbreviation, min: 1, max: 5)
     |> validate_number(:hourly_rate, greater_than_or_equal_to: 0, less_than: 1_000_000_000)
     |> validate_number(:pm_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)

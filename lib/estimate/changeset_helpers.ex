@@ -47,6 +47,18 @@ defmodule Estimate.ChangesetHelpers do
     end)
   end
 
+  # Every user-supplied :string field is a varchar(255) column.
+  @column_max 255
+
+  @doc """
+  Limits each of `fields` to the 255 characters of its varchar(255) column, so an
+  oversized value is a field error instead of a database exception.
+  """
+  @spec validate_column_length(Ecto.Changeset.t(), [atom()]) :: Ecto.Changeset.t()
+  def validate_column_length(changeset, fields) when is_list(fields) do
+    Enum.reduce(fields, changeset, &validate_length(&2, &1, max: @column_max))
+  end
+
   @doc """
   Trims and upper-cases the changed value of `field` so that a format rule that
   follows validates what will be stored. Call it BEFORE the validations.

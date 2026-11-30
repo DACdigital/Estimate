@@ -30,6 +30,7 @@ defmodule Estimate.Accounts.Currency do
     ])
     |> validate_required([:code, :name, :symbol, :organization_id])
     |> validate_length(:code, is: 3)
+    |> Estimate.ChangesetHelpers.validate_column_length([:name, :symbol])
     |> validate_inclusion(:symbol_position, ["prefix", "suffix"])
     |> validate_number(:exchange_rate, greater_than: 0)
     |> validate_main_currency_rate()
