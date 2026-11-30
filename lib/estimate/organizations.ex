@@ -374,7 +374,7 @@ defmodule Estimate.Organizations do
 
           # Same locks as Portfolio.remove_collaborator/1, so the sole-project-owner
           # check below cannot race a concurrent owner removal/demotion.
-          :ok = Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(user_id, org_id)
+          _locked = Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(user_id, org_id)
 
           cond do
             membership.role == "owner" and length(owners) == 1 ->
@@ -419,7 +419,8 @@ defmodule Estimate.Organizations do
       multi =
         Ecto.Multi.new()
         |> Ecto.Multi.run(:validate, fn _repo, _ ->
-          :ok = Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(removed_user_id, org_id)
+          _locked =
+            Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(removed_user_id, org_id)
 
           with :ok <- validate_reassignments(reassignments, org_id, removed_user_id),
                do: {:ok, :valid}

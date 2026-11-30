@@ -99,14 +99,13 @@ defmodule Estimate.Portfolio.CollaboratorLastOwnerTest do
 
   # The Ecto sandbox shares one connection, so real lock contention cannot be
   # exercised here; this pins that the query is valid SQL and the contract.
-  test "lock_owner_rows_of_projects_owned_by/2 is :ok for owners and non-owners alike", %{
-    org: org,
-    project: project
-  } do
-    owner = Repo.get_by!(ProjectCollaborator, project_id: project.id, role: "owner")
+  test "lock_owner_rows_of_projects_owned_by/2 returns the owner row ids of projects the user owns",
+       %{org: org, project: project, owner_collab: owner_collab} do
     viewer = collab(org, project, "viewer")
 
-    assert :ok = Portfolio.lock_owner_rows_of_projects_owned_by(owner.user_id, org.id)
-    assert :ok = Portfolio.lock_owner_rows_of_projects_owned_by(viewer.user_id, org.id)
+    assert Portfolio.lock_owner_rows_of_projects_owned_by(owner_collab.user_id, org.id) ==
+             [owner_collab.id]
+
+    assert Portfolio.lock_owner_rows_of_projects_owned_by(viewer.user_id, org.id) == []
   end
 end

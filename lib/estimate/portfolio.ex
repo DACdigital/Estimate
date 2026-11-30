@@ -329,28 +329,31 @@ defmodule Estimate.Portfolio do
 
   @doc """
   Locks (`FOR UPDATE`, stable order) the owner rows of every project in `org_id`
-  that `user_id` owns. Call inside a transaction before deciding whether the
-  user is a project's last owner, so the decision cannot race
-  `update_collaborator_role/2` / `remove_collaborator/1`.
+  that `user_id` owns and returns the locked collaborator row ids. Call inside a
+  transaction before deciding whether the user is a project's last owner, so the
+  decision cannot race `update_collaborator_role/2` / `remove_collaborator/1`.
+
+  Runs under the org context like `list_sole_owned_projects/2`: the join on
+  `projects` is subject to row-level security.
   """
   def lock_owner_rows_of_projects_owned_by(user_id, org_id) do
-    owned_project_ids =
+    Repo.ensure_org_context(fn ->
+      owned_project_ids =
+        from(pc in ProjectCollaborator,
+          join: p in Project,
+          on: p.id == pc.project_id,
+          where: pc.user_id == ^user_id and pc.role == "owner" and p.organization_id == ^org_id,
+          select: pc.project_id
+        )
+
       from(pc in ProjectCollaborator,
-        join: p in Project,
-        on: p.id == pc.project_id,
-        where: pc.user_id == ^user_id and pc.role == "owner" and p.organization_id == ^org_id,
-        select: pc.project_id
+        where: pc.role == "owner" and pc.project_id in subquery(owned_project_ids),
+        order_by: pc.id,
+        select: pc.id,
+        lock: "FOR UPDATE"
       )
-
-    from(pc in ProjectCollaborator,
-      where: pc.role == "owner" and pc.project_id in subquery(owned_project_ids),
-      order_by: pc.id,
-      select: pc.id,
-      lock: "FOR UPDATE"
-    )
-    |> Repo.all()
-
-    :ok
+      |> Repo.all()
+    end)
   end
 
   ## Collaborator permissions
