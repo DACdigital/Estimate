@@ -1,0 +1,91 @@
+# Audit Batch 5 — Dependencies, CI Gates, Correctness Leftovers, Coverage
+
+**Date:** 2026-11-30 · **Status:** approved in chat ("yes to all your picks, same procedure")
+
+## Intent
+
+Batches 1–4 closed the audit's security and clean-code findings. What is left is the safety net itself: dependencies with known advisories, a CI that only runs format/compile/test, a handful of small correctness leftovers, and test coverage that is still thin exactly where a regression hurts most (2FA login step at 0%, OAuth consent at 0%, `OrgAuth` 55%, `UserAuth` 66%).
+
+Success = a `main` where an advisory, a lint/security finding, a coverage drop or a migration that only works as superuser turns CI red before it reaches the published image.
+
+## Baseline (2026-11-30, `main` 3a09754)
+
+- 922 tests, 0 failures. Line coverage **79.62%** total (`mix test --cover`; Mix's default 90% threshold fails).
+- 19 packages behind within current `mix.exs` constraints; 6 need a constraint bump (`phoenix_live_view` 1.2, `anubis_mcp` 2.x, `argon2_elixir` 5, `dotenvy` 1.x, `phoenix_live_dashboard` 0.9, `dns_cluster` 0.3). `mix hex.audit`: no retired packages. No advisory scanner installed. `npm audit` (one dep, `sortablejs`): 0.
+- GitHub CI (`.github/workflows/ci.yml`): `deps.unlock --check-unused`, `format --check-formatted`, `compile --warnings-as-errors`, `test`. `docker.yml` pushes `latest` on every push to `main`, independent of CI. GitLab (`.gitlab-ci.yml`, the prod path) builds the image from a shared template and deploys by manual trigger.
+
+## Goals
+
+1. No dependency with a known advisory; a scanner in CI keeps it that way.
+2. CI blocks on: advisories, credo, sobelow, coverage below threshold, migrations that fail as a plain (non-superuser) owner, RLS not enforced under the app role.
+3. `latest` image is published only from a commit whose CI passed.
+4. The small correctness leftovers of batches 2–4 are closed.
+5. Coverage: **≥ 92% total**, **100% on security modules** (list in 5D), **no module under 75%** outside the ignore list.
+
+## Non-goals
+
+- Major-version upgrades that no advisory forces (LiveView 1.2, anubis 2.x, argon2 5, dotenvy 1.x, live_dashboard 0.9, dns_cluster 0.3) — separate batch.
+- GitLab pipeline changes.
+- Access-change audit log (new table) — separate feature.
+- Password-reset mail, email confirmation, OAuth link-to-confirmed — parked.
+- Decomposing the remaining 400–500-line LiveViews.
+
+## Anti-goals
+
+- Coverage bought with tests that assert nothing, or that pass with the code under test broken. Every new test must fail when the behaviour it names is removed (project rule since 4C).
+- Lint gates made green by blanket disables. Each ignore is one line with a reason.
+- An upgrade that changes behaviour silently. A breaking upgrade is either adapted with a test, or pinned back and reported.
+
+## Approaches considered
+
+- **A — gates first, then fix what they flag.** Turns CI red on day one; every later sub-batch fights the gate.
+- **B — coverage first, upgrades on a stronger net.** Safest upgrades, but leaves known advisories open for the longest stretch.
+- **C — dependencies → gates → correctness → coverage (chosen).** Advisories close first on the existing 922-test net (in-constraint upgrades are low risk); gates then start at today's floor (ratchet) and never loosen; correctness and coverage work lands with the gates already watching; the coverage threshold is raised once at the end.
+
+## 5A — dependencies
+
+- Add `{:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false}`; record `mix deps.audit` before and after.
+- `mix deps.update --all` within existing constraints (phoenix 1.8.17, bandit 1.15, req 0.7, swoosh 1.30, postgrex 0.23, ecto_sql 3.14, …).
+- For each advisory still open afterwards: raise that one constraint to the lowest patched version and adapt the code, with tests. No other constraint changes.
+- A dependency whose upgrade breaks behaviour and has **no** advisory is pinned back to its previous version (`mix.lock` only) and reported.
+- Gate: `mix precommit` green; `mix deps.audit` reports no vulnerabilities; `mix assets.build` works; the release image builds and boots (controller verifies with the recorded smoke recipe).
+
+## 5B — CI gates
+
+- **B1 lint/security:** add `credo` and `sobelow` (dev/test only). `.credo.exs` (strict mode; only checks the codebase already satisfies or that are fixed in this sub-batch are enabled — every disabled check listed with a reason). `.sobelow-conf` with `exit: "low"`; each accepted finding skipped by an inline `# sobelow_skip` with a reason, or fixed. New alias `mix lint` = `credo --strict`, `sobelow --config`, `deps.audit`, `hex.audit`. CI runs it. `precommit` unchanged in speed-relevant parts (adds `credo --strict` only).
+- **B2 coverage ratchet:** `test_coverage: [summary: [threshold: 79], ignore_modules: [...]]` in `mix.exs`; CI runs `mix test --cover`. Ignore list: `Inspect.*` protocol impls, `Estimate.Schema`, `EstimateWeb` (macro module), generated `EstimateWeb.Gettext`/`Endpoint`/`Router` if reported, test-support modules. Nothing else. Threshold is raised in 5D, never lowered.
+- **B3 prod-shape database check:** a script (`priv/ci/prod_shape_check.exs` or a Mix task) that, against the CI Postgres, creates a NOSUPERUSER NOCREATEROLE owner and a scratch database, runs **all** migrations as that owner, then proves RLS is enforced under `estimate_app` (a cross-org `SELECT` on `projects` returns 0 rows; an in-org one returns the row). CI runs it as its own step. This automates the manual recipe used on 2026-11-30.
+- **B4 publish after CI:** `docker.yml` pushes `latest` (and tags) only when the CI workflow succeeded for that commit (`workflow_run` on CI, or a reusable-workflow `needs`). Branch images keep building on push.
+
+## 5C — correctness leftovers (each its own task, test first)
+
+1. Index on `oauth_codes.client_id` and `oauth_tokens.client_id` (migration via `mix ecto.gen.migration`; must run as plain owner — B3 covers it).
+2. `position` assigned on create (max + 1 within the parent) for epics, tasks and estimation roles in the contexts; MCP `add_epic` / `add_task` default to it instead of `0`. Existing tie-breakers stay for old rows.
+3. No client payload can crash a LiveView: an app-wide fallback for `handle_event` clauses that do not match (unknown event or missing key) → logged, `{:noreply, socket}`.
+4. `validate_name/2` adopted in `crm/customer.ex` and `portfolio/project.ex`.
+5. Project role `<select>` shows the persisted role again after a refused change.
+6. `delete_membership` reassignment: lock the target member's membership row so it cannot be deleted mid-reassignment.
+7. Ex-member collaborator rows: removing an org membership (delete or leave) removes that user's collaborator rows on the org's projects (after the last-owner guard); no orphans left behind. Existing orphans cleaned by the same migration batch if any query finds them (data fix, idempotent).
+8. OAuth consent screen: verify what identifies the client; the attacker-controlled `client_name` must never be the only identifier — the redirect host is always shown and visually dominant.
+9. `Encryption.Rotation.rotate_field` update guarded by key version (no clobber when a lazy re-encrypt raced it).
+10. Flaky 2FA test (`account_security_test.exs:54`): confirm the cause, make it deterministic.
+
+## 5D — coverage
+
+- Targets: ≥ 92% total; no module under 75% outside the ignore list; 100% on the security list — `Estimate.Encryption`, `Estimate.Encryption.Rotation`, `Estimate.Accounts.Totp`, `Estimate.Accounts.UserToken`, `EstimateWeb.UserAuth`, `EstimateWeb.OrgAuth`, `EstimateWeb.UserLive.TotpVerification`, `EstimateWeb.GoogleAuthController`, the OAuth authorize/token controllers and `EstimateWeb.OAuthAuthorizeHTML`, `Estimate.MCP.OAuth.*`, `EstimateWeb.MCP.Authz`, `EstimateWeb.MCP.Scope`, `EstimateWeb.MCP.Write`, `EstimateWeb.MCP.Read`, `EstimateWeb.ProjectLive.Show.Authz`, and the RLS functions of `Estimate.Repo`. A line that genuinely cannot be reached in test is listed with its reason instead of being covered by a fake test.
+- Work split by area so each task has one reviewer-sized diff: auth web layer; OAuth/consent; contexts and HTTP clients (`ExchangeRates`, `AI.OpenRouter` via `Req.Test` stubs; `Mailer`/`InviteEmail` via Swoosh test adapter); settings LiveViews; remaining LiveViews and components; Mix tasks and small modules.
+- Mix tasks (`estimate.rotate_encryption`, `search.reindex`) are tested, not ignored.
+- Last task: raise `threshold` in `mix.exs` to the achieved floor (integer part).
+
+## Risks
+
+- **req 0.5 → 0.7, swoosh 1.21 → 1.30, postgrex 0.23:** API or default changes. Mitigation: pin-back rule above; AI/exchange-rate/mail paths get tests in 5D.
+- **credo strict on an existing codebase:** large finding count. Mitigation: enable-what-passes rule; refactors only where small.
+- **`workflow_run` semantics:** runs from the default branch's workflow file and only after CI completes. Mitigation: branch images unaffected; verify on the first push.
+- **`position` on create** changes where new rows appear (last instead of sorted by tie-breaker). Intended; covered by tests.
+- **Fallback `handle_event`** could hide a wiring mistake in development. Mitigation: it logs at warning level with the event name.
+
+## Rulings recorded at design time
+
+- No builder-check subagent on this document: the design was approved point by point in chat; the per-sub-batch plans get the usual pre-flight scan.
+- 5C item 7 includes a data clean-up only if orphans exist; otherwise code-only.
