@@ -706,6 +706,111 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
       assert assigns(lv).modal_currency_id == before
     end
 
+    defp paste_doc(currency) do
+      Jason.encode!(
+        Map.merge(
+          %{
+            "estimation" => "Pasted Plan",
+            "epics" => [%{"name" => "Core", "tasks" => [%{"name" => "Build"}]}]
+          },
+          if(currency, do: %{"currency" => currency}, else: %{})
+        )
+      )
+    end
+
+    defp selected_currency(lv) do
+      lv
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("select[name=currency_id] option[selected]")
+      |> squish()
+    end
+
+    # The browser names the changed input in `_target`; the test helper only does so
+    # when told.
+    defp paste(lv, json) do
+      lv
+      |> form("#new-estimation-form", %{"json_input" => json})
+      |> render_change(%{"_target" => ["json_input"]})
+    end
+
+    defp pick_currency(lv, currency) do
+      lv
+      |> form("#new-estimation-form", %{"currency_id" => currency.id})
+      |> render_change(%{"_target" => ["currency_id"]})
+    end
+
+    test "pasted JSON applies the document's currency like the upload does, and imports in it",
+         ctx do
+      %{conn: conn, org: org, project: project, owner: owner} = ctx
+      eur = org.id |> Currencies.list_currencies() |> Enum.find(&(&1.code == "EUR"))
+      before_ids = Enum.map(listed(project), & &1.id)
+
+      {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))
+      open_modal(lv)
+      pick_source(lv, "json")
+      refute assigns(lv).modal_currency_id == eur.id
+      refute selected_currency(lv) =~ "EUR"
+
+      paste(lv, paste_doc("eur"))
+
+      assert assigns(lv).modal_currency_id == eur.id
+      assert selected_currency(lv) =~ "EUR"
+
+      lv |> form("#new-estimation-form") |> render_submit()
+      assert_redirect(lv)
+
+      created = new_estimation(project, before_ids)
+      assert EstimationEngine.get_estimation!(created.id, org.id).currency.code == "EUR"
+    end
+
+    test "after pasting, a manual change of the currency select wins", ctx do
+      %{conn: conn, org: org, project: project, owner: owner} = ctx
+      currencies = Currencies.list_currencies(org.id)
+      eur = Enum.find(currencies, &(&1.code == "EUR"))
+      usd = Enum.find(currencies, &(&1.code == "USD"))
+      before_ids = Enum.map(listed(project), & &1.id)
+
+      {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))
+      open_modal(lv)
+      pick_source(lv, "json")
+      paste(lv, paste_doc("EUR"))
+      assert assigns(lv).modal_currency_id == eur.id
+
+      pick_currency(lv, usd)
+
+      assert assigns(lv).modal_currency_id == usd.id
+      assert selected_currency(lv) =~ "USD"
+
+      lv |> form("#new-estimation-form") |> render_submit()
+      assert_redirect(lv)
+
+      created = new_estimation(project, before_ids)
+      assert EstimationEngine.get_estimation!(created.id, org.id).currency.code == "USD"
+    end
+
+    test "a pasted document without a currency, or with an unknown one, leaves the select as is",
+         ctx do
+      %{conn: conn, org: org, project: project, owner: owner} = ctx
+      gbp = org.id |> Currencies.list_currencies() |> Enum.find(&(&1.code == "GBP"))
+
+      {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))
+      open_modal(lv)
+      pick_source(lv, "json")
+      pick_currency(lv, gbp)
+      assert assigns(lv).modal_currency_id == gbp.id
+
+      paste(lv, paste_doc(nil))
+      assert assigns(lv).json_parsed
+      assert assigns(lv).modal_currency_id == gbp.id
+      assert selected_currency(lv) =~ "GBP"
+
+      paste(lv, paste_doc("ZZZ"))
+      assert assigns(lv).json_parsed
+      assert assigns(lv).modal_currency_id == gbp.id
+      assert selected_currency(lv) =~ "GBP"
+    end
+
     test "clearing the pasted JSON drops the parsed document", ctx do
       %{conn: conn, org: org, project: project, owner: owner} = ctx
       {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))

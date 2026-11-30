@@ -103,7 +103,7 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
       when json_string != "" do
     socket
     |> do_validate_json(json_string)
-    |> maybe_assign_modal_currency(params)
+    |> apply_form_currency_unless_pasting(params)
     |> update_modal_roles_from_params(params)
     |> then(&{:noreply, &1})
   end
@@ -229,30 +229,40 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
         "description" => parsed.description || ""
       }
 
-      # Try to resolve currency code
-      socket =
-        if parsed.currency do
-          currency =
-            Enum.find(socket.assigns.currencies, fn c ->
-              String.upcase(c.code) == String.upcase(parsed.currency)
-            end)
-
-          if currency do
-            socket
-            |> assign(:modal_currency_id, currency.id)
-            |> assign(:modal_currency, currency)
-          else
-            socket
-          end
-        else
-          socket
-        end
-
-      assign(socket, :estimation_form, to_form(form_data, as: "estimation"))
+      socket
+      |> apply_document_currency(parsed.currency)
+      |> assign(:estimation_form, to_form(form_data, as: "estimation"))
     else
       socket
     end
   end
+
+  # The document's currency code (case-insensitive) switches the modal's currency when
+  # the organization has it; no code or an unknown one leaves the current currency.
+  defp apply_document_currency(socket, nil), do: socket
+
+  defp apply_document_currency(socket, code) do
+    case Enum.find(socket.assigns.currencies, &(String.upcase(&1.code) == String.upcase(code))) do
+      nil ->
+        socket
+
+      currency ->
+        old_currency_id = socket.assigns.modal_currency_id
+
+        socket
+        |> assign(:modal_currency_id, currency.id)
+        |> assign(:modal_currency, currency)
+        |> maybe_update_modal_role_rates(old_currency_id, currency.id)
+    end
+  end
+
+  # The form always submits the currency select. When the JSON textarea itself changed
+  # (a paste) the document's currency, just applied, stands; for any other change the
+  # select is what the user sees, so a manual change wins over the document's currency.
+  defp apply_form_currency_unless_pasting(socket, %{"_target" => ["json_input"]}), do: socket
+
+  defp apply_form_currency_unless_pasting(socket, params),
+    do: maybe_assign_modal_currency(socket, params)
 
   defp build_modal_roles_from_templates(role_templates, currency_id) do
     Enum.map(role_templates, fn template ->
