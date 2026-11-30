@@ -19,12 +19,26 @@ defmodule Estimate.Repo.Migrations.GrantEstimateAppMembershipWithSet do
   #
   # Fix: idempotently grant with SET TRUE + INHERIT TRUE to the current user.
   # No-op for superusers, unblocks non-superuser migrators.
+  #
+  # The grant is attempted ONLY when the migrating role cannot already
+  # `SET ROLE estimate_app`. A plain DB owner whose membership was granted by a
+  # DBA (SET allowed, no ADMIN OPTION) cannot re-grant the role to itself —
+  # PG answers `permission denied to grant role` — and has nothing to fix.
+  # PG < 16 has no `WITH SET` syntax and membership alone allows SET ROLE.
   # ============================================================================
 
   def up do
     execute """
     DO $$
     BEGIN
+      IF current_setting('server_version_num')::int < 160000 THEN
+        RETURN;
+      END IF;
+
+      IF pg_has_role(current_user, 'estimate_app', 'SET') THEN
+        RETURN;
+      END IF;
+
       EXECUTE format(
         'GRANT estimate_app TO %I WITH SET TRUE, INHERIT TRUE',
         current_user
