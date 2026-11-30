@@ -160,16 +160,6 @@ defmodule EstimateWeb.UserAuth do
     end
   end
 
-  def require_pending_2fa(conn, _opts) do
-    if get_session(conn, :pending_2fa_user_id) do
-      conn
-    else
-      conn
-      |> redirect(to: ~p"/users/log_in")
-      |> halt()
-    end
-  end
-
   ## LiveView hooks
 
   def on_mount(:mount_current_user, _params, session, socket) do

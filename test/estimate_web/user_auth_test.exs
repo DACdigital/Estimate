@@ -379,18 +379,6 @@ defmodule EstimateWeb.UserAuthTest do
 
       assert UserAuth.pending_2fa_remember_me_params(bare_conn()) == %{}
     end
-
-    # Not wired into the router (the route uses the on_mount hook), so it is
-    # exercised directly.
-    test "require_pending_2fa plug lets a pending session through and refuses the rest" do
-      allowed = UserAuth.require_pending_2fa(bare_conn(%{pending_2fa_user_id: "u"}), [])
-      refute allowed.halted
-      refute allowed.status
-
-      denied = UserAuth.require_pending_2fa(bare_conn(), [])
-      assert denied.halted
-      assert redirected_to(denied) == ~p"/users/log_in"
-    end
   end
 
   describe "on_mount hooks" do

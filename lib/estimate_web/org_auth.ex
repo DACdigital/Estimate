@@ -69,33 +69,6 @@ defmodule EstimateWeb.OrgAuth do
     end
   end
 
-  def on_mount(:load_org_if_present, params, _session, socket) do
-    org_id = params["org_id"]
-    user = socket.assigns.current_user
-
-    if org_id && user do
-      case Organizations.get_user_membership(user.id, org_id) do
-        nil ->
-          {:cont, socket}
-
-        membership ->
-          organization = Organizations.get_organization!(org_id)
-          Estimate.Repo.put_org_id(org_id)
-          Estimate.Repo.put_user_id(user.id)
-
-          socket =
-            socket
-            |> assign(:current_organization, organization)
-            |> assign(:current_membership, membership)
-            |> assign(:org_id, org_id)
-
-          {:cont, socket}
-      end
-    else
-      {:cont, socket}
-    end
-  end
-
   # Fire-and-forget activity touch. In :test it runs inline so the DB write uses
   # the caller's sandboxed connection (a bare Task.start spawns an unsupervised,
   # unowned process whose query races the SQL sandbox and disconnects on checkin).
