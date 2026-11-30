@@ -35,7 +35,7 @@ defmodule Estimate.AI.OpenRouterTest do
     {Jason.decode!(raw), conn}
   end
 
-  test "list_models/0 maps, sorts by name and caches (second call makes no request)" do
+  test "list_models/0 maps, sorts by name and writes the result to the cache table" do
     stub_models(models_payload())
 
     expected =
@@ -65,9 +65,6 @@ defmodule Estimate.AI.OpenRouterTest do
   end
 
   test "list_models/0 serves a fresh cache entry without making a request" do
-    # NOTE: a fetch-then-hit round trip is not asserted here: get_cached_models/0
-    # guards on `expires_at > 0`, and System.monotonic_time/1 can be negative
-    # (it is on macOS), which makes that path always miss. Seed a fresh entry.
     cached = [
       %{
         id: "c/cached",
@@ -83,6 +80,32 @@ defmodule Estimate.AI.OpenRouterTest do
 
     Req.Test.stub(Estimate.HTTP, fn _ -> flunk("cache should have been used") end)
     assert OpenRouter.list_models() == {:ok, cached}
+  end
+
+  test "list_models/0 fetch then second call is served from cache (monotonic time may be negative)" do
+    stub_models(models_payload())
+    assert {:ok, [%{id: "a/alpha"}, %{id: "z/zeta"}] = models} = OpenRouter.list_models()
+
+    Req.Test.stub(Estimate.HTTP, fn _ -> flunk("second call must not hit the network") end)
+    assert OpenRouter.list_models() == {:ok, models}
+  end
+
+  test "list_models/0 refetches an entry that expired" do
+    stale = [
+      %{
+        id: "s/stale",
+        name: "Stale",
+        context_length: 1,
+        pricing_prompt: nil,
+        pricing_completion: nil
+      }
+    ]
+
+    :ets.new(:openrouter_models, [:set, :public, :named_table])
+    :ets.insert(:openrouter_models, {:models, stale, System.monotonic_time(:millisecond) - 1})
+
+    stub_models(models_payload())
+    assert {:ok, [%{id: "a/alpha"}, %{id: "z/zeta"}]} = OpenRouter.list_models()
   end
 
   test "list_models/0 non-200 -> error and nothing cached" do

@@ -41,8 +41,8 @@ defmodule Estimate.AI.OpenRouter do
 
   defp get_cached_models do
     case :ets.lookup(:openrouter_models, :models) do
-      [{:models, models, expires_at}]
-      when expires_at > 0 ->
+      [{:models, models, expires_at}] ->
+        # monotonic time is arbitrary and usually negative: compare, never test the sign
         if expires_at > System.monotonic_time(:millisecond) do
           {:ok, models}
         else
