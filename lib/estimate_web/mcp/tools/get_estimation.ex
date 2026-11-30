@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.GetEstimation do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :id, :string, required: true, description: "Estimation UUID"
@@ -12,14 +11,8 @@ defmodule EstimateWeb.MCP.Tools.GetEstimation do
 
   @impl true
   def execute(%{id: id}, frame) do
-    case Scope.fetch(frame, fn %{org_id: org_id} ->
-           Estimate.EstimationEngine.get_estimation!(id, org_id)
-         end) do
-      {:ok, estimation} ->
-        {:reply, Response.json(Response.tool(), Serializers.estimation_tree(estimation)), frame}
-
-      {:error, :not_found} ->
-        {:reply, Response.error(Response.tool(), "estimation not found"), frame}
-    end
+    Read.fetch(frame, "estimation not found", fn %{org_id: org_id} ->
+      id |> Estimate.EstimationEngine.get_estimation!(org_id) |> Serializers.estimation_tree()
+    end)
   end
 end

@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.ListTemplates do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :limit, :integer, min: 1, max: 200, default: 50
@@ -12,13 +11,14 @@ defmodule EstimateWeb.MCP.Tools.ListTemplates do
 
   @impl true
   def execute(params, frame) do
-    templates =
-      Scope.with_scope(frame, fn %{org_id: org_id} ->
-        Estimate.Templates.list_estimation_templates(org_id)
-      end)
-      |> Enum.take(params.limit)
-      |> Enum.map(&Serializers.template_summary/1)
+    Read.list(frame, fn %{org_id: org_id} ->
+      templates =
+        org_id
+        |> Estimate.Templates.list_estimation_templates()
+        |> Enum.take(params.limit)
+        |> Enum.map(&Serializers.template_summary/1)
 
-    {:reply, Response.json(Response.tool(), %{templates: templates}), frame}
+      %{templates: templates}
+    end)
   end
 end

@@ -3,9 +3,8 @@ defmodule EstimateWeb.MCP.Tools.ListProjectMembers do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
   alias Estimate.Portfolio
-  alias EstimateWeb.MCP.{Authz, Scope, Serializers}
+  alias EstimateWeb.MCP.{Authz, Read, Serializers}
 
   schema do
     field :project_id, :string, required: true, description: "Project UUID"
@@ -13,28 +12,19 @@ defmodule EstimateWeb.MCP.Tools.ListProjectMembers do
 
   @impl true
   def execute(%{project_id: project_id}, frame) do
-    result =
-      Scope.with_scope(frame, fn claims ->
-        with {:ok, pid} <- Authz.ensure_project(project_id, claims.org_id),
-             :ok <- Authz.require_can_view_project(pid, claims) do
-          {:ok, Portfolio.list_collaborators(pid)}
-        end
-      end)
-
-    case result do
-      {:ok, collaborators} ->
+    Read.fetch(frame, "project not found", fn claims ->
+      with {:ok, pid} <- Authz.ensure_project(project_id, claims.org_id),
+           :ok <- Authz.require_can_view_project(pid, claims) do
         members =
-          collaborators
+          pid
+          |> Portfolio.list_collaborators()
           |> Enum.sort_by(
             &{&1.role != "owner", String.downcase(&1.user.name || ""), &1.user.email}
           )
           |> Enum.map(&Serializers.member/1)
 
-        {:reply, Response.json(Response.tool(), %{project_id: project_id, members: members}),
-         frame}
-
-      {:error, :not_found} ->
-        {:reply, Response.error(Response.tool(), "project not found"), frame}
-    end
+        %{project_id: project_id, members: members}
+      end
+    end)
   end
 end

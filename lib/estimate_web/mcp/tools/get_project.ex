@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.GetProject do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :id, :string, required: true, description: "Project UUID"
@@ -12,25 +11,20 @@ defmodule EstimateWeb.MCP.Tools.GetProject do
 
   @impl true
   def execute(%{id: id}, frame) do
-    case Scope.fetch(frame, fn claims -> load_project(claims, id) end) do
-      {:ok, {project, roles, estimations}} ->
-        body =
-          project
-          |> Serializers.project()
-          |> Map.put(:detailed_description, project.detailed_description)
-          |> Map.put(:roles, Enum.map(roles, &Serializers.project_role/1))
-          |> Map.put(:estimations, Enum.map(estimations, &Serializers.estimation_summary/1))
+    Read.fetch(frame, "project not found", fn claims ->
+      {project, roles, estimations} = load_project(claims, id)
 
-        {:reply, Response.json(Response.tool(), body), frame}
-
-      {:error, :not_found} ->
-        {:reply, Response.error(Response.tool(), "project not found"), frame}
-    end
+      project
+      |> Serializers.project()
+      |> Map.put(:detailed_description, project.detailed_description)
+      |> Map.put(:roles, Enum.map(roles, &Serializers.project_role/1))
+      |> Map.put(:estimations, Enum.map(estimations, &Serializers.estimation_summary/1))
+    end)
   end
 
   # Mirrors the LiveView authz split: admins load by org, members only
   # via their collaborator join (raises NoResultsError otherwise, which
-  # Scope.fetch maps to not_found — no existence oracle).
+  # Read.fetch maps to not_found — no existence oracle).
   # Admins reuse preloaded roles (sorted to match list_project_roles/1 order);
   # members fetch roles separately since get_project_for_user! doesn't preload.
   defp load_project(%{org_id: org_id, user_id: user_id, role: role}, id) do

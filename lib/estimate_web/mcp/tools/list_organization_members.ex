@@ -3,21 +3,21 @@ defmodule EstimateWeb.MCP.Tools.ListOrganizationMembers do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
   end
 
   @impl true
   def execute(_params, frame) do
-    members =
-      Scope.with_scope(frame, fn %{org_id: org_id} ->
-        Estimate.Organizations.list_organization_members(org_id)
-      end)
-      |> Enum.sort_by(&{String.downcase(&1.user.name || ""), &1.user.email})
-      |> Enum.map(&Serializers.member/1)
+    Read.list(frame, fn %{org_id: org_id} ->
+      members =
+        org_id
+        |> Estimate.Organizations.list_organization_members()
+        |> Enum.sort_by(&{String.downcase(&1.user.name || ""), &1.user.email})
+        |> Enum.map(&Serializers.member/1)
 
-    {:reply, Response.json(Response.tool(), %{members: members}), frame}
+      %{members: members}
+    end)
   end
 end

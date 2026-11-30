@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.Search do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :query, :string, required: true, min_length: 2, max_length: 200
@@ -23,13 +22,9 @@ defmodule EstimateWeb.MCP.Tools.Search do
           types -> [types: types]
         end
 
-    results =
-      Scope.with_scope(frame, fn %{org_id: org_id} ->
-        Estimate.Search.search(org_id, params.query, opts)
-      end)
-
-    {:reply,
-     Response.json(Response.tool(), %{results: Enum.map(results, &Serializers.search_hit/1)}),
-     frame}
+    Read.list(frame, fn %{org_id: org_id} ->
+      results = Estimate.Search.search(org_id, params.query, opts)
+      %{results: Enum.map(results, &Serializers.search_hit/1)}
+    end)
   end
 end

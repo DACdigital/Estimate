@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.GetCustomer do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :id, :string, required: true, description: "Customer UUID"
@@ -12,12 +11,8 @@ defmodule EstimateWeb.MCP.Tools.GetCustomer do
 
   @impl true
   def execute(%{id: id}, frame) do
-    case Scope.fetch(frame, fn %{org_id: org_id} -> Estimate.CRM.get_customer!(id, org_id) end) do
-      {:ok, customer} ->
-        {:reply, Response.json(Response.tool(), Serializers.customer(customer)), frame}
-
-      {:error, :not_found} ->
-        {:reply, Response.error(Response.tool(), "customer not found"), frame}
-    end
+    Read.fetch(frame, "customer not found", fn %{org_id: org_id} ->
+      id |> Estimate.CRM.get_customer!(org_id) |> Serializers.customer()
+    end)
   end
 end

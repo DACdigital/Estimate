@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.GetTemplate do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :id, :string, required: true, description: "Template UUID"
@@ -12,14 +11,8 @@ defmodule EstimateWeb.MCP.Tools.GetTemplate do
 
   @impl true
   def execute(%{id: id}, frame) do
-    case Scope.fetch(frame, fn %{org_id: org_id} ->
-           Estimate.Templates.get_estimation_template!(id, org_id)
-         end) do
-      {:ok, template} ->
-        {:reply, Response.json(Response.tool(), Serializers.template_tree(template)), frame}
-
-      {:error, :not_found} ->
-        {:reply, Response.error(Response.tool(), "template not found"), frame}
-    end
+    Read.fetch(frame, "template not found", fn %{org_id: org_id} ->
+      id |> Estimate.Templates.get_estimation_template!(org_id) |> Serializers.template_tree()
+    end)
   end
 end

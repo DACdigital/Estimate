@@ -3,8 +3,7 @@ defmodule EstimateWeb.MCP.Tools.ListCustomers do
 
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
-  alias EstimateWeb.MCP.{Scope, Serializers}
+  alias EstimateWeb.MCP.{Read, Serializers}
 
   schema do
     field :search, :string, description: "Case-insensitive substring filter on customer name"
@@ -13,15 +12,16 @@ defmodule EstimateWeb.MCP.Tools.ListCustomers do
 
   @impl true
   def execute(params, frame) do
-    customers =
-      Scope.with_scope(frame, fn %{org_id: org_id} ->
-        Estimate.CRM.list_customers(org_id)
-      end)
-      |> filter_search(params[:search])
-      |> Enum.take(params.limit)
-      |> Enum.map(&Serializers.customer/1)
+    Read.list(frame, fn %{org_id: org_id} ->
+      customers =
+        org_id
+        |> Estimate.CRM.list_customers()
+        |> filter_search(params[:search])
+        |> Enum.take(params.limit)
+        |> Enum.map(&Serializers.customer/1)
 
-    {:reply, Response.json(Response.tool(), %{customers: customers}), frame}
+      %{customers: customers}
+    end)
   end
 
   defp filter_search(customers, nil), do: customers
