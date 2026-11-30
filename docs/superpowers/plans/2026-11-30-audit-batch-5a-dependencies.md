@@ -183,17 +183,59 @@ git commit -m "chore(deps): mix_audit; upgrade everything within current constra
 
 ---
 
-### Task 3: Close remaining advisories (only if Task 2 lists any)
+### Task 3: Drop `number`, move to `decimal` 3 / `ecto` 3.14 (closes GHSA-rhv4-8758-jx7v)
+
+*Rewritten 2026-11-30 after Task 2: one advisory remains — `decimal` 2.4.1, "Unbounded exponent in Decimal.new enables unauthenticated DoS", patched in 3.0.0. `decimal` 3 is blocked by the direct dependency `number` 1.0.5 (`decimal ~> 1.5 or ~> 2.0`), which is used in exactly four places, all `Number.Currency.number_to_currency/2`, in two copies of the same function: `EstimateWeb.Format.format_cost/2` and `EstimateWeb.EstimatorLive.Helpers.format_cost/2`.*
 
 **Files:**
-- Modify: `mix.exs`, `mix.lock`, plus what the bump forces
+- Modify: `lib/estimate_web/format.ex`, `lib/estimate_web/live/estimator_live/helpers.ex`, `mix.exs`, `mix.lock`, `test/estimate_web/format_test.exs`, plus what `decimal` 3 / `ecto` 3.14 force (reported one by one)
+- Create: `test/estimate/decimal_exponent_test.exs`
 
-- [ ] **Step 1:** For each remaining advisory: raise that package's constraint in `mix.exs` to the lowest version line that contains the fix; `mix deps.update <package>`.
-- [ ] **Step 2:** For each behaviour the new major/minor changes that this app relies on: write a failing test first (or point to the existing test that fails), adapt the code, see it pass.
-- [ ] **Step 3:** `mix deps.audit` → "No vulnerabilities found."; `mix precommit` green.
-- [ ] **Step 4:** Commit: `fix(deps): <package> <old> → <new> (<advisory id>)` — one commit per package.
+**Interfaces:**
+- `EstimateWeb.Format.format_cost(decimal, currency) :: String.t()` — unchanged signature and output; no longer calls `Number`.
+- `EstimateWeb.EstimatorLive.Helpers.format_cost/2` becomes `defdelegate format_cost(decimal, currency), to: EstimateWeb.Format`.
 
-If an advisory has no fixed release, or the fix requires an out-of-scope major rewrite: stop and report BLOCKED with the advisory text; do not add an ignore entry.
+- [ ] **Step 1: Characterize currency formatting on the current lock (still `number`).** Add to `test/estimate_web/format_test.exs` a table-driven test asserting **exact** strings for both `Format.format_cost/2` and `EstimatorLive.Helpers.format_cost/2` (same table, both functions). Inputs (as `Decimal.new/1` of the string) × currencies (`nil`; `%{symbol: "€", symbol_position: "prefix"}`; `%{symbol: "zł", symbol_position: "suffix"}`):
+  `"1500"`, `"0.5"`, `"1234567.891"`, `"999.995"`, `"0.005"`, `"0.004"`, `"-1500"`, `"-0.5"`, `"1E+3"`, `"12"`, `"1000000"`, `"0"` (→ `"-"`), `"0.00"` (→ `"-"`).
+  The expected strings are whatever the current implementation returns — run it, write the observed values into the table as literals, and list the table in the report. Anchor values that must hold (if one does not, stop and report): `1500`/nil → `"$1,500.00"`; `1500`/zł suffix → `"1,500.00zł"`; `1234567.891`/€ → `"€1,234,567.89"`.
+  Commit: `test: pin exact currency formatting before replacing the number package`.
+
+- [ ] **Step 2: Replace `number`.** Implement the formatting inside `EstimateWeb.Format` with `Decimal` only (round to 2 places with the rounding the table shows, `,` thousands delimiter, `.` separator, sign placement as the table shows). Turn `EstimatorLive.Helpers.format_cost/2` into the `defdelegate`. Remove `{:number, "~> 1.0"}` from `mix.exs` and unlock it (`mix deps.unlock number`; `mix deps.unlock --check-unused` must pass). The Step 1 table passes **unmodified**. `mix precommit` green.
+  Commit: `refactor: currency formatting on Decimal only; drop the number package`.
+
+- [ ] **Step 3: Upgrade.** `mix deps.update decimal ecto ecto_sql postgrex phoenix_ecto` (no `mix.exs` constraint is raised; `decimal` is transitive). Expect `decimal` 3.x and `ecto`/`ecto_sql` 3.14.x. If the resolver refuses, report BLOCKED with its full message. Read the `decimal` 3.0 and `ecto`/`ecto_sql` 3.14 changelog sections (`deps/decimal/CHANGELOG.md`, `deps/ecto/CHANGELOG.md`, `deps/ecto_sql/CHANGELOG.md`); list every breaking change or deprecation and whether this codebase uses the affected API (grep). Then `mix compile --warnings-as-errors` and `mix test`; for each failure decide: mechanical rename with identical behaviour → fix; behaviour change → write/point to the failing test, adapt, report. Every pre-existing test stays unmodified unless it asserted a `decimal` 2 quirk that 3 changes — report each.
+
+- [ ] **Step 4: Regression test for the advisory** — `test/estimate/decimal_exponent_test.exs`. **Safety: never call arithmetic, rounding, `to_integer`, `to_string(:normal)` or formatting on a huge-exponent Decimal under `decimal` 2 — that is the DoS (it can allocate gigabytes). The test only inspects parse/cast results.**
+
+```elixir
+# every entry point that turns client text into a Decimal must refuse an absurd exponent
+@huge "1e1000000000"
+
+test "Decimal.parse/1 refuses an absurd exponent" do
+  # the exact refusal shape is decimal 3's (see its changelog): assert it is NOT {%Decimal{}, ""}
+  refute match?({%Decimal{}, _}, Decimal.parse(@huge))
+end
+
+test "Format.parse_decimal/1 falls back to 0" do
+  assert Decimal.equal?(EstimateWeb.Format.parse_decimal(@huge), 0)
+end
+
+test "Format.parse_decimal/2 falls back to the default" do
+  assert EstimateWeb.Format.parse_decimal(@huge, :fallback) == :fallback
+end
+
+test "an Ecto :decimal cast rejects it" do
+  # use the schema + changeset function behind task hours (EstimationEngine task estimate, field :hours)
+  # assert the changeset is invalid with an error on :hours
+end
+```
+
+  If `decimal` 3 handles the input differently from "refuses to parse" (for example it parses but caps or raises), keep the intent — no entry point yields a usable huge-exponent Decimal — adjust the assertions to the documented 3.0 behaviour, and say so in the report. Demonstrate RED safely: `git stash`-free — check out the previous `mix.lock` into a scratch copy is NOT needed; instead state in the report what `Decimal.parse("1e1000000000")` returned on 2.4.1 (run `mix run -e 'IO.inspect(Decimal.parse("1e1000000000"))'` **before** Step 3 and paste the output).
+
+- [ ] **Step 5:** `mix deps.audit` → "No vulnerabilities found."; `mix hex.outdated` (paste); `mix precommit` green.
+  Commit: `fix(deps): decimal 3 + ecto 3.14 (GHSA-rhv4-8758-jx7v); refuse absurd exponents at every entry point`.
+
+If an advisory cannot be closed without an out-of-scope major rewrite: stop and report BLOCKED with the details; do not add an ignore entry.
 
 ---
 
