@@ -114,6 +114,7 @@ defmodule EstimateWeb.ProjectLive.Show do
         <% :collaborators -> %>
           <.tab_collaborators
             collaborators={@collaborators}
+            collaborators_rev={@collaborators_rev}
             available_members={@available_members}
             current_user={@current_user}
             current_collaborator={@current_collaborator}
@@ -244,6 +245,7 @@ defmodule EstimateWeb.ProjectLive.Show do
   defp init_collaborator_assigns(socket) do
     socket
     |> assign(:collaborators, [])
+    |> assign(:collaborators_rev, 0)
     |> assign(:available_members, [])
     |> assign(:member_search, "")
     |> assign(:show_member_dropdown, false)

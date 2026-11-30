@@ -4,6 +4,7 @@ defmodule EstimateWeb.ProjectLive.Components.CollaboratorsTab do
   use EstimateWeb, :html
 
   attr :collaborators, :list, required: true
+  attr :collaborators_rev, :integer, default: 0
   attr :available_members, :list, required: true
   attr :current_user, :map, required: true
   attr :current_collaborator, :map, default: nil
@@ -150,7 +151,13 @@ defmodule EstimateWeb.ProjectLive.Components.CollaboratorsTab do
             </div>
             <div class="flex items-center gap-4">
               <%= if can_change_role?(@can_manage_collaborators, @current_user, collab) do %>
-                <form phx-change="change_collaborator_role" phx-value-id={collab.id}>
+                <%!-- The id carries a revision bumped on every refused change: LiveView then replaces
+                     the form, resetting the select to the persisted role. --%>
+                <form
+                  id={"collab-role-form-#{collab.id}-#{@collaborators_rev}"}
+                  phx-change="change_collaborator_role"
+                  phx-value-id={collab.id}
+                >
                   <select
                     name="role"
                     class="text-sm px-2 py-1 border border-base-300 rounded-lg"

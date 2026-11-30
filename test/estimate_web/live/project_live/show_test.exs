@@ -1893,6 +1893,74 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
     end
   end
 
+  describe "collaborators tab: role select snaps back after a refused change" do
+    setup :setup_project
+
+    defp role_form_id(lv, collab_id) do
+      lv
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(~s(form[id^="collab-role-form-#{collab_id}-"]))
+      |> LazyHTML.attribute("id")
+      |> List.first()
+    end
+
+    defp selected_role_value(lv, form_id) do
+      lv
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(~s(form[id="#{form_id}"] option[selected]))
+      |> LazyHTML.attribute("value")
+      |> List.first()
+    end
+
+    test "refused demotion of the last owner re-keys the role form with the persisted role", %{
+      conn: conn,
+      org: org,
+      owner: owner,
+      project: project
+    } do
+      admin = user_fixture()
+      _ = membership_fixture(admin, org, "admin")
+
+      {:ok, lv, _} =
+        live(log_in_user(conn, admin), ~p"/org/#{org.id}/projects/#{project.id}/collaborators")
+
+      owner_collab = Enum.find(assigns(lv).collaborators, &(&1.role == "owner"))
+      before_id = role_form_id(lv, owner_collab.id)
+      assert before_id
+
+      html =
+        render_click(lv, "change_collaborator_role", %{
+          "id" => owner_collab.id,
+          "role" => "editor"
+        })
+
+      assert html =~ "Cannot demote the last project owner"
+      after_id = role_form_id(lv, owner_collab.id)
+      assert after_id
+      refute after_id == before_id
+      assert selected_role_value(lv, after_id) == "owner"
+      assert Portfolio.get_collaborator(project.id, owner.id).role == "owner"
+    end
+
+    test "successful change shows the new role as selected", %{
+      conn: conn,
+      org: org,
+      owner: owner,
+      project: project
+    } do
+      %{collaborator: editor_collab} = add_collab(project, org, "editor")
+
+      {:ok, lv, _} =
+        live(log_in_user(conn, owner), ~p"/org/#{org.id}/projects/#{project.id}/collaborators")
+
+      render_click(lv, "change_collaborator_role", %{"id" => editor_collab.id, "role" => "viewer"})
+
+      assert selected_role_value(lv, role_form_id(lv, editor_collab.id)) == "viewer"
+    end
+  end
+
   describe "cross-org estimation ids are handled gracefully (bug b)" do
     setup :setup_project
 

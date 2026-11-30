@@ -10,7 +10,7 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
   in the change-role/remove predicates).
   Writes: `:member_search`, `:selected_role`, `:show_member_dropdown`,
   `:selected_member`, `:collaborators`, `:available_members`,
-  `:removing_collaborator`.
+  `:removing_collaborator`, `:collaborators_rev`.
   """
   use EstimateWeb, :live_handlers
 
@@ -112,7 +112,10 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
              |> put_flash(:error, "Could not update role")}
         end
       else
-        {:noreply, put_flash(socket, :error, "Not authorized")}
+        {:noreply,
+         socket
+         |> bump_collaborators_rev()
+         |> put_flash(:error, "Not authorized")}
       end
     end)
   end
@@ -169,11 +172,17 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
     end
   end
 
+  # Re-keys the role forms (see CollaboratorsTab) so a select the user changed
+  # but the server refused snaps back to the persisted role.
+  defp bump_collaborators_rev(socket),
+    do: assign(socket, :collaborators_rev, socket.assigns.collaborators_rev + 1)
+
   defp refresh_collaborators(socket) do
     project_id = socket.assigns.project.id
     org_id = socket.assigns.org_id
 
     socket
+    |> bump_collaborators_rev()
     |> assign(:collaborators, Portfolio.list_collaborators(project_id))
     |> assign(:available_members, Portfolio.list_available_members(project_id, org_id))
   end
