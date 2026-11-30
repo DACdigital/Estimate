@@ -5,6 +5,8 @@ defmodule Estimate.EstimationEngine.Epic do
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers
 
+  @max_name_length 200
+
   schema "epics" do
     field :name, :string
     field :description, :string
@@ -20,12 +22,15 @@ defmodule Estimate.EstimationEngine.Epic do
     epic
     |> cast(attrs, [:name, :description, :position, :estimation_id])
     |> validate_required([:name, :estimation_id])
-    |> validate_length(:name, min: 1, max: 200)
+    |> validate_length(:name, min: 1, max: @max_name_length)
   end
+
+  @doc "Longest epic name the changesets accept, in characters."
+  def max_name_length, do: @max_name_length
 
   def update_changeset(epic, attrs) do
     epic
     |> cast(attrs, [:name, :description, :position])
-    |> ChangesetHelpers.validate_name(200)
+    |> ChangesetHelpers.validate_name(@max_name_length)
   end
 end

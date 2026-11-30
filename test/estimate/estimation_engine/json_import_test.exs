@@ -30,17 +30,17 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
     end
 
     test "size cap: exactly 1_000_000 bytes is accepted, one more is refused" do
-      base = Jason.encode!(doc([epic([task()])], %{"description" => ""}))
+      base = Jason.encode!(doc([epic([task()])], %{"padding" => ""}))
       pad = 1_000_000 - byte_size(base)
 
       at_cap =
-        Jason.encode!(doc([epic([task()])], %{"description" => String.duplicate("a", pad)}))
+        Jason.encode!(doc([epic([task()])], %{"padding" => String.duplicate("a", pad)}))
 
       assert byte_size(at_cap) == 1_000_000
       assert {:ok, %{epics: [_]}} = JsonImport.parse_and_validate(at_cap)
 
       over =
-        Jason.encode!(doc([epic([task()])], %{"description" => String.duplicate("a", pad + 1)}))
+        Jason.encode!(doc([epic([task()])], %{"padding" => String.duplicate("a", pad + 1)}))
 
       assert byte_size(over) == 1_000_001
 
@@ -73,8 +73,41 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
                {:error, "Epic #2 must have at least 1 task"}
     end
 
-    test "an epic name of ordinary length (200 characters, valid for the schema too) is accepted" do
+    test "epic name cap is 200 characters, the schema's limit" do
       assert {:ok, _} = validate(doc([epic([task()], %{"name" => String.duplicate("n", 200)})]))
+
+      long = epic([task()], %{"name" => String.duplicate("n", 201)})
+
+      assert validate(doc([epic([task()]), long])) ==
+               {:error, "Epic #2 name exceeds 200 characters"}
+
+      # characters, not bytes
+      assert {:ok, _} = validate(doc([epic([task()], %{"name" => String.duplicate("ż", 200)})]))
+
+      assert validate(doc([epic([task()], %{"name" => String.duplicate("ż", 201)})])) ==
+               {:error, "Epic #1 name exceeds 200 characters"}
+    end
+
+    test "a non-string or blank epic name is a name problem, not a tasks problem" do
+      for bad <- [123, true, nil, %{"a" => 1}, ["x"]] do
+        assert validate(doc([epic([task()], %{"name" => bad})])) ==
+                 {:error, ~s(Epic #1: "name" must be a string)}
+      end
+
+      assert validate(doc([epic([task()], %{"name" => "   "})])) ==
+               {:error, ~s(Epic #1: "name" must not be blank)}
+    end
+
+    test "a non-string epic description is refused, null and absent are fine" do
+      for bad <- [5, true, ["x"], %{"a" => 1}] do
+        assert validate(doc([epic([task()], %{"description" => bad})])) ==
+                 {:error, ~s(Epic #1: "description" must be a string)}
+      end
+
+      assert {:ok, %{epics: [%{description: nil}]}} =
+               validate(doc([epic([task()], %{"description" => nil})]))
+
+      assert {:ok, %{epics: [%{description: nil}]}} = validate(doc([epic([task()])]))
     end
 
     test "description length cap is 10_000 characters" do
@@ -110,16 +143,38 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
 
       assert validate(doc([epic([task()]), epic([task(), task(), "x"])])) ==
                {:error, ~s(Epic #2, task #3 missing "name")}
-
-      assert validate(doc([epic([%{"name" => 5}])])) ==
-               {:error, ~s(Epic #1, task #1 missing "name")}
     end
 
-    test "name length cap is 255 characters" do
+    test "a non-string or blank task name is a name problem" do
+      for bad <- [5, true, nil, ["x"]] do
+        assert validate(doc([epic([task(%{"name" => bad})])])) ==
+                 {:error, ~s(Epic #1, task #1: "name" must be a string)}
+      end
+
+      assert validate(doc([epic([task(), task(%{"name" => ""})])])) ==
+               {:error, ~s(Epic #1, task #2: "name" must not be blank)}
+    end
+
+    test "name length cap is 255 characters, the column's limit" do
       assert {:ok, _} = validate(doc([epic([task(%{"name" => String.duplicate("n", 255)})])]))
 
       assert validate(doc([epic([task(%{"name" => String.duplicate("n", 256)})])])) ==
                {:error, "Epic #1, task #1 name exceeds 255 characters"}
+
+      assert {:ok, _} = validate(doc([epic([task(%{"name" => String.duplicate("ż", 255)})])]))
+
+      assert validate(doc([epic([task(%{"name" => String.duplicate("ż", 255 + 1)})])])) ==
+               {:error, "Epic #1, task #1 name exceeds 255 characters"}
+    end
+
+    test "a non-string task description is refused, null and absent are fine" do
+      for bad <- [5, false, ["x"], %{"a" => 1}] do
+        assert validate(doc([epic([task(), task(%{"description" => bad})])])) ==
+                 {:error, ~s(Epic #1, task #2: "description" must be a string)}
+      end
+
+      assert {:ok, %{epics: [%{tasks: [%{description: nil}]}]}} =
+               validate(doc([epic([task(%{"description" => nil})])]))
     end
 
     test "description length cap is 10_000 characters" do
@@ -147,6 +202,38 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
 
       assert validate(doc([epic([task(%{"priority" => 5})])])) ==
                {:error, ~s(Invalid priority "5". Must be one of: must, should, could, wont)}
+
+      assert validate(doc([epic([task(%{"priority" => false})])])) ==
+               {:error, ~s(Invalid priority "false". Must be one of: must, should, could, wont)}
+
+      assert {:error, "Invalid priority " <> _} =
+               validate(doc([epic([task(%{"priority" => %{"a" => 1}})])]))
+    end
+  end
+
+  describe "document fields" do
+    test "estimation name: string or null, at most the schema's 200 characters" do
+      with_name = fn name -> validate(doc([epic([task()])], %{"estimation" => name})) end
+
+      assert {:ok, %{estimation: "Shop"}} = with_name.("Shop")
+      assert {:ok, %{estimation: nil}} = with_name.(nil)
+      assert {:ok, _} = with_name.(String.duplicate("ż", 200))
+
+      assert with_name.(String.duplicate("n", 201)) ==
+               {:error, ~s("estimation" exceeds 200 characters)}
+
+      assert with_name.(7) == {:error, ~s("estimation" must be a string)}
+    end
+
+    test "document description must be a string or null" do
+      with_description = fn d -> validate(doc([epic([task()])], %{"description" => d})) end
+
+      assert with_description.(7) == {:error, ~s("description" must be a string)}
+
+      assert with_description.(String.duplicate("d", 10_001)) ==
+               {:error, ~s("description" exceeds 10000 characters)}
+
+      assert {:ok, %{description: nil}} = with_description.(nil)
     end
   end
 

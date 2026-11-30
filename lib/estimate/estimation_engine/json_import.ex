@@ -3,9 +3,13 @@ defmodule Estimate.EstimationEngine.JsonImport do
   Parses and validates JSON for estimation import.
   """
 
-  @valid_priorities ~w(must should could wont)
-  @max_name_length 255
+  alias Estimate.EstimationEngine.{Epic, Estimation, Task}
+  alias Estimate.Repo
+
+  # Name limits come from the schemas, so validating here means "can be saved".
+  # Descriptions have no schema cap (text columns); this one bounds the input.
   @max_description_length 10_000
+  @valid_priorities Task.priorities()
 
   @doc """
   Parses a JSON string and validates the estimation structure.
@@ -17,6 +21,7 @@ defmodule Estimate.EstimationEngine.JsonImport do
     with :ok <- check_size(json_string),
          {:ok, decoded} <- decode_json(json_string),
          :ok <- validate_epics(decoded),
+         :ok <- validate_document_fields(decoded),
          parsed <- normalize(decoded) do
       {:ok, parsed}
     end
@@ -52,65 +57,97 @@ defmodule Estimate.EstimationEngine.JsonImport do
   defp validate_epics(%{"epics" => _}), do: {:error, "\"epics\" must be an array"}
   defp validate_epics(_), do: {:error, "Missing required field \"epics\""}
 
-  defp validate_epic(%{"name" => name, "tasks" => tasks} = epic, idx)
-       when is_binary(name) and is_list(tasks) and tasks != [] do
-    description = Map.get(epic, "description", "")
-
-    cond do
-      String.length(name) > @max_name_length ->
-        {:error, "Epic ##{idx} name exceeds #{@max_name_length} characters"}
-
-      is_binary(description) and String.length(description) > @max_description_length ->
-        {:error, "Epic ##{idx} description exceeds #{@max_description_length} characters"}
-
-      true ->
-        tasks
-        |> Enum.with_index(1)
-        |> Enum.reduce_while(:ok, fn {task, tidx}, :ok ->
-          case validate_task(task, idx, tidx) do
-            :ok -> {:cont, :ok}
-            {:error, _} = err -> {:halt, err}
-          end
-        end)
+  defp validate_document_fields(decoded) do
+    with :ok <- optional_text(decoded, "estimation", Estimation.max_name_length(), nil) do
+      optional_text(decoded, "description", @max_description_length, nil)
     end
   end
 
-  defp validate_epic(%{"name" => _, "tasks" => []}, idx),
-    do: {:error, "Epic ##{idx} must have at least 1 task"}
+  defp validate_epic(epic, idx) when is_map(epic) do
+    owner = "Epic ##{idx}"
 
-  defp validate_epic(%{"name" => _, "tasks" => _}, idx),
-    do: {:error, "Epic ##{idx}: \"tasks\" must be an array"}
+    with :ok <- validate_name(epic, Epic.max_name_length(), owner),
+         :ok <- optional_text(epic, "description", @max_description_length, owner),
+         :ok <- validate_task_list(epic, owner) do
+      epic["tasks"]
+      |> Enum.with_index(1)
+      |> Repo.each_ok(&validate_task(&1, idx))
+    end
+  end
 
-  defp validate_epic(%{"name" => _}, idx),
-    do: {:error, "Epic ##{idx} missing \"tasks\""}
+  defp validate_epic(_, idx), do: {:error, "Epic ##{idx} missing \"name\""}
 
-  defp validate_epic(_, idx),
-    do: {:error, "Epic ##{idx} missing \"name\""}
+  defp validate_task_list(%{"tasks" => [_ | _]}, _owner), do: :ok
 
-  defp validate_task(%{"name" => name} = task, epic_idx, task_idx) when is_binary(name) do
-    priority = Map.get(task, "priority")
-    description = Map.get(task, "description", "")
+  defp validate_task_list(%{"tasks" => []}, owner),
+    do: {:error, "#{owner} must have at least 1 task"}
 
+  defp validate_task_list(%{"tasks" => _}, owner),
+    do: {:error, "#{owner}: \"tasks\" must be an array"}
+
+  defp validate_task_list(_, owner), do: {:error, "#{owner} missing \"tasks\""}
+
+  defp validate_task({task, tidx}, epic_idx) when is_map(task) do
+    owner = "Epic ##{epic_idx}, task ##{tidx}"
+
+    with :ok <- validate_name(task, Task.max_name_length(), owner),
+         :ok <- optional_text(task, "description", @max_description_length, owner) do
+      validate_priority(Map.get(task, "priority"))
+    end
+  end
+
+  defp validate_task({_, tidx}, epic_idx),
+    do: {:error, "Epic ##{epic_idx}, task ##{tidx} missing \"name\""}
+
+  defp validate_priority(nil), do: :ok
+  defp validate_priority(priority) when priority in @valid_priorities, do: :ok
+
+  defp validate_priority(priority) do
+    shown = if is_binary(priority), do: priority, else: inspect(priority)
+
+    {:error,
+     "Invalid priority \"#{shown}\". Must be one of: #{Enum.join(@valid_priorities, ", ")}"}
+  end
+
+  # A mandatory, non-blank string name of at most `max` characters.
+  defp validate_name(map, max, owner) do
+    case Map.fetch(map, "name") do
+      :error -> {:error, "#{owner} missing \"name\""}
+      {:ok, name} when is_binary(name) -> check_name(name, max, owner)
+      {:ok, _} -> {:error, "#{owner}: \"name\" must be a string"}
+    end
+  end
+
+  defp check_name(name, max, owner) do
     cond do
-      String.length(name) > @max_name_length ->
-        {:error,
-         "Epic ##{epic_idx}, task ##{task_idx} name exceeds #{@max_name_length} characters"}
+      String.trim(name) == "" -> {:error, "#{owner}: \"name\" must not be blank"}
+      String.length(name) > max -> {:error, "#{owner} name exceeds #{max} characters"}
+      true -> :ok
+    end
+  end
 
-      is_binary(description) and String.length(description) > @max_description_length ->
-        {:error,
-         "Epic ##{epic_idx}, task ##{task_idx} description exceeds #{@max_description_length} characters"}
-
-      priority && priority not in @valid_priorities ->
-        {:error,
-         "Invalid priority \"#{priority}\". Must be one of: #{Enum.join(@valid_priorities, ", ")}"}
-
-      true ->
+  # An optional string (absent or null allowed) of at most `max` characters. `owner`
+  # is the item it belongs to ("Epic #1"), or nil for a field of the document itself.
+  defp optional_text(map, key, max, owner) do
+    case Map.get(map, key) do
+      nil ->
         :ok
+
+      text when is_binary(text) ->
+        if String.length(text) > max,
+          do: {:error, "#{subject(owner, key)} exceeds #{max} characters"},
+          else: :ok
+
+      _ ->
+        {:error, not_a_string(owner, key)}
     end
   end
 
-  defp validate_task(_, epic_idx, task_idx),
-    do: {:error, "Epic ##{epic_idx}, task ##{task_idx} missing \"name\""}
+  defp subject(nil, key), do: "\"#{key}\""
+  defp subject(owner, key), do: "#{owner} #{key}"
+
+  defp not_a_string(nil, key), do: "\"#{key}\" must be a string"
+  defp not_a_string(owner, key), do: "#{owner}: \"#{key}\" must be a string"
 
   defp normalize(decoded) do
     %{

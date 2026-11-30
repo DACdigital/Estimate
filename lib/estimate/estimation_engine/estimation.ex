@@ -5,6 +5,8 @@ defmodule Estimate.EstimationEngine.Estimation do
   import Ecto.Changeset
   alias Estimate.ChangesetHelpers
 
+  @max_name_length 200
+
   schema "estimations" do
     field :name, :string
     field :description, :string
@@ -20,11 +22,14 @@ defmodule Estimate.EstimationEngine.Estimation do
     timestamps()
   end
 
+  @doc "Longest estimation name the changesets accept, in characters."
+  def max_name_length, do: @max_name_length
+
   def changeset(estimation, attrs) do
     estimation
     |> cast(attrs, [:name, :description, :currency_id, :project_id, :is_current])
     |> validate_required([:name, :project_id])
-    |> validate_length(:name, min: 1, max: 200)
+    |> validate_length(:name, min: 1, max: @max_name_length)
     |> foreign_key_constraint(:currency_id)
     |> unique_current_constraint()
   end
@@ -49,7 +54,7 @@ defmodule Estimate.EstimationEngine.Estimation do
   def update_changeset(estimation, attrs) do
     estimation
     |> cast(attrs, [:name, :description, :currency_id])
-    |> ChangesetHelpers.validate_name(200)
+    |> ChangesetHelpers.validate_name(@max_name_length)
     |> foreign_key_constraint(:currency_id)
   end
 
