@@ -66,13 +66,20 @@ defmodule EstimateWeb.MCP.Authz do
     end
   end
 
-  def ensure_project(project_id, org_id) do
-    Portfolio.get_project!(project_id, org_id)
-    {:ok, project_id}
-  rescue
-    Ecto.NoResultsError -> {:error, :not_found}
-    Ecto.Query.CastError -> {:error, :not_found}
+  @doc """
+  Gate for the edit tools: `id` (of `kind`: `:project | :estimation | :epic | :role | :task`)
+  resolves to a project in the caller's org and the caller may edit it.
+  Returns `fn claims -> :ok | {:error, :not_found | :unauthorized}`.
+  """
+  def edit_gate(kind, id) do
+    fn claims ->
+      with {:ok, pid} <- project_id_for(kind, id, claims.org_id) do
+        require_can_edit_project(pid, claims)
+      end
+    end
   end
+
+  def ensure_project(project_id, org_id), do: project_id_for(:project, project_id, org_id)
 
   def project_id_for(kind, id, org_id) do
     case do_resolve(kind, id, org_id) do
@@ -83,6 +90,9 @@ defmodule EstimateWeb.MCP.Authz do
     Ecto.NoResultsError -> {:error, :not_found}
     Ecto.Query.CastError -> {:error, :not_found}
   end
+
+  defp do_resolve(:project, id, org_id),
+    do: if(Portfolio.project_in_org?(id, org_id), do: id)
 
   defp do_resolve(:estimation, id, org_id),
     do: EstimationEngine.get_estimation_project_id(id, org_id)

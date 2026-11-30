@@ -15,13 +15,7 @@ defmodule EstimateWeb.MCP.Tools.AddEpic do
 
   @impl true
   def execute(params, frame) do
-    gate = fn claims ->
-      with {:ok, pid} <- Authz.project_id_for(:estimation, params.estimation_id, claims.org_id) do
-        Authz.require_can_edit_project(pid, claims)
-      end
-    end
-
-    Write.execute(frame, gate, fn %{org_id: org_id} ->
+    Write.execute(frame, Authz.edit_gate(:estimation, params.estimation_id), fn %{org_id: org_id} ->
       attrs = %{
         "estimation_id" => params.estimation_id,
         "name" => params.name,

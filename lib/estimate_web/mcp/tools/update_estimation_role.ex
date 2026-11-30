@@ -18,13 +18,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateEstimationRole do
 
   @impl true
   def execute(params, frame) do
-    gate = fn claims ->
-      with {:ok, pid} <- Authz.project_id_for(:role, params.id, claims.org_id) do
-        Authz.require_can_edit_project(pid, claims)
-      end
-    end
-
-    Write.execute(frame, gate, fn %{org_id: org_id} ->
+    Write.execute(frame, Authz.edit_gate(:role, params.id), fn %{org_id: org_id} ->
       role = EstimationEngine.get_role!(params.id, org_id)
 
       with {:ok, updated} <- EstimationEngine.update_role(role, attrs(params)) do

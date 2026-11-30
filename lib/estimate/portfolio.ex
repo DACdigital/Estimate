@@ -132,6 +132,16 @@ defmodule Estimate.Portfolio do
     end)
   end
 
+  @doc """
+  Whether `id` is a project of `org_id` (and visible under RLS). Same `where` as
+  `get_project!/2` but no preloads. Raises `Ecto.Query.CastError` on a malformed id.
+  """
+  def project_in_org?(id, org_id) do
+    Repo.ensure_org_context(fn ->
+      Repo.exists?(from(p in Project, where: p.id == ^id and p.organization_id == ^org_id))
+    end)
+  end
+
   def get_project_with_roles!(id, org_id) do
     Repo.ensure_org_context(fn ->
       from(p in Project,

@@ -15,13 +15,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateTask do
 
   @impl true
   def execute(params, frame) do
-    gate = fn claims ->
-      with {:ok, pid} <- Authz.project_id_for(:task, params.id, claims.org_id) do
-        Authz.require_can_edit_project(pid, claims)
-      end
-    end
-
-    Write.execute(frame, gate, fn %{org_id: org_id} ->
+    Write.execute(frame, Authz.edit_gate(:task, params.id), fn %{org_id: org_id} ->
       task = EstimationEngine.get_task!(params.id, org_id)
 
       attrs =

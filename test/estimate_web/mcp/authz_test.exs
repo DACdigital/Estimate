@@ -77,6 +77,83 @@ defmodule EstimateWeb.MCP.AuthzTest do
     end
   end
 
+  describe "edit_gate/2" do
+    setup %{owner: owner, org: org} do
+      project = project_fixture(nil, owner)
+      est = estimation_fixture(project)
+      epic = epic_fixture(est)
+      task = task_fixture(epic)
+
+      {:ok, role} =
+        Estimate.EstimationEngine.create_role(%{
+          "estimation_id" => est.id,
+          "name" => "BE",
+          "abbreviation" => "BE"
+        })
+
+      %{user: viewer} = build_member(org)
+      {:ok, _} = Estimate.Portfolio.add_collaborator(project.id, viewer.id, "viewer")
+      %{user: editor} = build_member(org)
+      {:ok, _} = Estimate.Portfolio.add_collaborator(project.id, editor.id, "editor")
+
+      %{
+        project: project,
+        est: est,
+        epic: epic,
+        task: task,
+        role: role,
+        viewer: viewer,
+        editor: editor
+      }
+    end
+
+    test "org admin passes for every kind",
+         %{owner: owner, org: org, project: project, est: est, epic: epic, role: role, task: task} do
+      owner_claims = claims(owner, org, "owner")
+
+      for {kind, id} <- [
+            project: project.id,
+            estimation: est.id,
+            epic: epic.id,
+            role: role.id,
+            task: task.id
+          ] do
+        assert Authz.edit_gate(kind, id).(owner_claims) == :ok
+      end
+    end
+
+    test "viewer collaborator is :unauthorized, editor collaborator passes",
+         %{org: org, project: project, est: est, task: task, viewer: viewer, editor: editor} do
+      viewer_claims = claims(viewer, org, "member")
+
+      assert Authz.edit_gate(:estimation, est.id).(viewer_claims) == {:error, :unauthorized}
+      assert Authz.edit_gate(:project, project.id).(viewer_claims) == {:error, :unauthorized}
+      assert Authz.edit_gate(:task, task.id).(claims(editor, org, "member")) == :ok
+    end
+
+    test "an id from another org, an unknown id and a malformed id are :not_found",
+         %{owner: owner, org: org} do
+      %{user: other_owner} = user_with_organization_fixture()
+      foreign_project = project_fixture(nil, other_owner)
+      owner_claims = claims(owner, org, "owner")
+
+      for id <- [foreign_project.id, Ecto.UUID.generate(), "not-a-uuid"] do
+        assert Authz.edit_gate(:project, id).(owner_claims) == {:error, :not_found}
+      end
+
+      assert Authz.edit_gate(:epic, "not-a-uuid").(owner_claims) == {:error, :not_found}
+    end
+  end
+
+  test "project_id_for(:project, …) and ensure_project/2 agree", %{owner: owner, org: org} do
+    project = project_fixture(nil, owner)
+    %{organization: other_org} = user_with_organization_fixture()
+
+    assert Authz.project_id_for(:project, project.id, org.id) == {:ok, project.id}
+    assert Authz.ensure_project(project.id, org.id) == {:ok, project.id}
+    assert Authz.ensure_project(project.id, other_org.id) == {:error, :not_found}
+  end
+
   describe "require_write_scope" do
     test "write scope passes, read-only fails", %{owner: owner, org: org} do
       full = Scope.claims(mcp_frame(owner, org, "owner"))

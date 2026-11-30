@@ -19,13 +19,7 @@ defmodule EstimateWeb.MCP.Tools.UpdateProject do
 
   @impl true
   def execute(params, frame) do
-    gate = fn claims ->
-      with {:ok, pid} <- Authz.ensure_project(params.id, claims.org_id) do
-        Authz.require_can_edit_project(pid, claims)
-      end
-    end
-
-    Write.execute(frame, gate, fn %{org_id: org_id} ->
+    Write.execute(frame, Authz.edit_gate(:project, params.id), fn %{org_id: org_id} ->
       project = Portfolio.get_project!(params.id, org_id)
 
       with {:ok, attrs} <- change_attrs(params, org_id),
