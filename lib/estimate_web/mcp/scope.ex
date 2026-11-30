@@ -8,8 +8,6 @@ defmodule EstimateWeb.MCP.Scope do
   LiveView session (OrgAuth.on_mount does the same two puts).
   """
 
-  require Logger
-
   alias Anubis.Server.Frame
   alias Estimate.MCP.OAuth.Scopes
   alias Estimate.Repo

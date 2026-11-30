@@ -56,8 +56,7 @@ defmodule Estimate.Encryption do
         {:error, :unknown_key_version}
 
       {:ok, key} ->
-        size = byte_size(ct_with_tag) - 16
-        <<ct::binary-size(size), tag::binary-size(16)>> = ct_with_tag
+        {ct, tag} = :erlang.split_binary(ct_with_tag, byte_size(ct_with_tag) - 16)
 
         case :crypto.crypto_one_time_aead(:aes_256_gcm, key, nonce, ct, @aad, tag, false) do
           pt when is_binary(pt) ->

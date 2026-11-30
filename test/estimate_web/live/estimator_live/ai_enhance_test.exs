@@ -1,7 +1,6 @@
 defmodule EstimateWeb.EstimatorLive.AiEnhanceTest do
   use EstimateWeb.ConnCase, async: false
 
-  require Logger
   import Phoenix.LiveViewTest
   import ExUnit.CaptureLog
   import Estimate.{AccountsFixtures, PortfolioFixtures, EstimationEngineFixtures}

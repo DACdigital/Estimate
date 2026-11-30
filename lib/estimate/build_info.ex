@@ -30,10 +30,8 @@ defmodule Estimate.BuildInfo do
 
   @doc "Short git revision of this build, or `nil` when unknown."
   def git_sha do
-    presence(@compile_time_sha) || presence(System.get_env("GIT_SHA")) || @local_sha
+    Enum.find([@compile_time_sha, System.get_env("GIT_SHA"), @local_sha], &present?/1)
   end
 
-  defp presence(nil), do: nil
-  defp presence(""), do: nil
-  defp presence(value), do: value
+  defp present?(value), do: value not in [nil, ""]
 end

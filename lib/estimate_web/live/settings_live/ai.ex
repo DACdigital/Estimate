@@ -117,7 +117,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
               <div :if={@ai_balance.loading} class="animate-pulse text-sm text-base-content/40 mt-5">
                 ...
               </div>
-              <div :if={@ai_balance.ok? && @ai_balance.result}>
+              <div>
                 <label class="block text-xs font-medium text-base-content/60 mb-1.5">
                   Current Usage
                 </label>
