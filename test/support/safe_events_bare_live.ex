@@ -3,5 +3,10 @@ defmodule EstimateWeb.TestSupport.SafeEventsBareLive do
   use EstimateWeb, :live_view
 
   def mount(_params, _session, socket), do: {:ok, socket}
-  def render(assigns), do: ~H"<div id=\"bare\">bare</div>"
+
+  def render(assigns) do
+    ~H"""
+    <div id="bare">bare</div>
+    """
+  end
 end

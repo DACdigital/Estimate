@@ -26,7 +26,9 @@ defmodule EstimateWeb.SafeEventsIntegrationTest do
       est: est,
       org: org
     } do
-      capture_log(fn -> render_hook(lv, "edit_task", %{}) end)
+      log = capture_log(fn -> render_hook(lv, "edit_task", %{}) end)
+
+      assert log =~ "no clause of EstimateWeb.EstimatorLive.Tasks.edit_task/2 matched"
 
       assert render(lv) =~ "T-one"
 

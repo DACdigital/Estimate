@@ -29,6 +29,9 @@ defmodule Estimate.MixProject do
           Estimate.PortfolioFixtures,
           Estimate.TemplatesFixtures,
           EstimateWeb.EstimatorLiveHelpers,
+          EstimateWeb.TestSupport.SafeEventsBareLive,
+          EstimateWeb.TestSupport.SafeEventsDeepLive,
+          SafeEventsOutside,
           EstimateWeb.TemplatesLiveHelpers
         ]
       ]

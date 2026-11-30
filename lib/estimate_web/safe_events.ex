@@ -21,6 +21,9 @@ defmodule EstimateWeb.SafeEvents do
 
   require Logger
 
+  @max_keys 20
+  @max_key_length 64
+
   defmacro __before_compile__(env) do
     if Module.defines?(env.module, {:handle_event, 3}) do
       quote do
@@ -51,15 +54,16 @@ defmodule EstimateWeb.SafeEvents do
   end
 
   @doc """
-  True only when the top stack frame carries an argument list (as a
-  `FunctionClauseError` does) and the raw `params` term is one of those
-  arguments: a function head failed to match while being handed the client's
-  payload.
+  True only when the top stack frame is in the web layer (`EstimateWeb.*`),
+  carries an argument list (as a `FunctionClauseError` does) and the raw
+  `params` term is one of those arguments: a web-layer function head failed to
+  match while being handed the client's payload. A mismatch inside a domain
+  context (`Estimate.*`) or any other module stays loud.
   """
   @spec unmatched?(Exception.t(), Exception.stacktrace(), term()) :: boolean()
-  def unmatched?(%FunctionClauseError{}, [{_mod, _fun, args, _loc} | _], params)
-      when is_list(args),
-      do: Enum.any?(args, &(&1 === params))
+  def unmatched?(%FunctionClauseError{}, [{mod, _fun, args, _loc} | _], params)
+      when is_atom(mod) and is_list(args),
+      do: web_module?(mod) and Enum.any?(args, &(&1 === params))
 
   def unmatched?(_error, _stacktrace, _params), do: false
 
@@ -68,7 +72,10 @@ defmodule EstimateWeb.SafeEvents do
           {:noreply, term()}
   def recover(error, stacktrace, module, event, params, socket) do
     if unmatched?(error, stacktrace, params) do
-      ignore(module, event, params, socket)
+      [{mod, fun, args, _loc} | _] = stacktrace
+      head = Exception.format_mfa(mod, fun, length(args))
+      warn(module, event, params, "no clause of #{head} matched")
+      {:noreply, socket}
     else
       reraise error, stacktrace
     end
@@ -77,13 +84,32 @@ defmodule EstimateWeb.SafeEvents do
   @doc false
   @spec ignore(module(), term(), term(), term()) :: {:noreply, term()}
   def ignore(module, event, params, socket) do
-    Logger.warning(
-      "#{inspect(module)} ignored unhandled event #{inspect(event)} (param keys: #{inspect(param_keys(params))})"
-    )
-
+    warn(module, event, params, "no handler")
     {:noreply, socket}
   end
 
-  defp param_keys(params) when is_map(params), do: params |> Map.keys() |> Enum.sort()
-  defp param_keys(_params), do: []
+  defp warn(module, event, params, reason) do
+    Logger.warning(
+      "#{inspect(module)} ignored unhandled event #{inspect(event)}: #{reason} (#{format_keys(params)})"
+    )
+  end
+
+  # Module.split/1 raises on Erlang module atoms, so match on the name instead.
+  defp web_module?(mod), do: String.starts_with?(Atom.to_string(mod), "Elixir.EstimateWeb.")
+
+  # Keys only, never values: first @max_keys sorted, each cut to @max_key_length.
+  defp format_keys(params) when is_map(params) do
+    keys = params |> Map.keys() |> Enum.sort()
+    shown = keys |> Enum.take(@max_keys) |> Enum.map(&truncate_key/1)
+    total = length(keys)
+
+    if total > @max_keys,
+      do: "keys=#{inspect(shown)} (#{total} total)",
+      else: "keys=#{inspect(shown)}"
+  end
+
+  defp format_keys(_params), do: "keys=[]"
+
+  defp truncate_key(key) when is_binary(key), do: String.slice(key, 0, @max_key_length)
+  defp truncate_key(key), do: key |> inspect() |> String.slice(0, @max_key_length)
 end

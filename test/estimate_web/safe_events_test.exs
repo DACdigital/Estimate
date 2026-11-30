@@ -26,6 +26,57 @@ defmodule EstimateWeb.SafeEventsTest do
     assert SafeEvents.unmatched?(error, stacktrace, params)
   end
 
+  test "unmatched?/3 is false when the failing head is outside the web layer" do
+    params = %{"nope" => 1}
+
+    {error, stacktrace} =
+      raise_fce(fn -> SafeEventsOutside.handler(socket(), params) end)
+
+    assert [{SafeEventsOutside, :handler, [_, ^params], _} | _] = stacktrace
+    refute SafeEvents.unmatched?(error, stacktrace, params)
+
+    assert_raise FunctionClauseError, fn ->
+      SafeEvents.recover(error, stacktrace, __MODULE__, "do_it", params, socket())
+    end
+  end
+
+  test "unmatched?/3 is false for empty params and a non-web frame with a %{} argument" do
+    params = %{}
+
+    {error, stacktrace} =
+      raise_fce(fn -> SafeEventsOutside.handler(socket(), params) end)
+
+    refute SafeEvents.unmatched?(error, stacktrace, params)
+  end
+
+  test "recover/6 logs the failing head" do
+    params = %{"nope" => 1}
+    {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :handler, [socket(), params]) end)
+
+    log =
+      capture_log(fn ->
+        SafeEvents.recover(error, stacktrace, __MODULE__, "do_it", params, socket())
+      end)
+
+    assert log =~ "no clause of #{inspect(__MODULE__)}.handler/2 matched"
+  end
+
+  test "logged keys are capped and truncated, values never logged" do
+    params =
+      for(i <- 1..30, into: %{}, do: {"k#{String.pad_leading("#{i}", 2, "0")}", "val-#{i}"})
+      |> Map.put(String.duplicate("z", 200), "longval")
+
+    log = capture_log(fn -> SafeEvents.ignore(__MODULE__, "big", params, socket()) end)
+
+    assert log =~ "(31 total)"
+    assert log =~ ~s("k01")
+    assert log =~ ~s("k20")
+    refute log =~ ~s("k21")
+    refute log =~ String.duplicate("z", 65)
+    refute log =~ "val-"
+    refute log =~ "longval"
+  end
+
   test "unmatched?/3 is false for a mismatch on a term that is not the params" do
     params = %{"id" => 1}
     {error, stacktrace} = raise_fce(fn -> apply(__MODULE__, :outer, [socket(), params]) end)
