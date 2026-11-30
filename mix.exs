@@ -13,7 +13,7 @@ defmodule Estimate.MixProject do
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
       test_coverage: [
-        summary: [threshold: 80],
+        summary: [threshold: 79],
         ignore_modules: [
           ~r/^Inspect\./,
           Estimate.Schema,

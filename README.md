@@ -50,7 +50,7 @@ It is also, quietly, a reference implementation of things Phoenix people argue a
 
 ## 🚀 Quickstart
 
-Prerequisites: **Elixir 1.15+** (released on 1.18 / OTP 28), **Node.js** (only for `npm install` — the bundler itself is esbuild), **Docker** for Postgres.
+Prerequisites: **Elixir 1.15+** (the Docker image builds on 1.20 / OTP 29), **Node.js** (only for `npm install` — the bundler itself is esbuild), **Docker** for Postgres.
 
 ```bash
 git clone git@gitlab.dac.digital:dacdigital/tools/estimate.git && cd estimate
@@ -334,7 +334,7 @@ Open `http://localhost:4000`, register the first account, done. Full self-host g
 
 ### Docker
 
-The [`Dockerfile`](Dockerfile) is a cache-friendly multi-stage build (Elixir 1.18.4 / OTP 28.3.1 → Debian bookworm-slim) that installs Node 22 solely for `npm ci --prefix assets`, compiles assets, and cuts an OTP release via `mix phx.gen.release`. The runtime image:
+The [`Dockerfile`](Dockerfile) is a cache-friendly multi-stage build (Elixir 1.20.4 / OTP 29.1.1 → Debian bookworm-slim) that installs Node 22 solely for `npm ci --prefix assets`, compiles assets, and cuts an OTP release via `mix phx.gen.release`. The runtime image:
 
 - runs as **`USER nobody`**,
 - ships a **`HEALTHCHECK`** against `/healthz`,
@@ -356,7 +356,10 @@ docker run --rm -e SKIP_RLS_ROLE=true -e DATABASE_URL=... -e SECRET_KEY_BASE=...
   estimate /app/bin/migrate
 ```
 
-`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The image for a commit is published only after that commit's CI job (tests, lint, coverage ratchet and the prod-shape database check) passed in the same workflow run.
+`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The Docker Hub image `dacinfomotion/estimate` and the Helm chart published by GitHub Actions are published only after that run's CI job (lint, tests with the 79% coverage threshold, prod-shape database check) passed. The GitLab pipeline that builds and deploys production does not run these gates.
+
+- If an advisory against a dependency is disclosed, `mix lint` (and therefore CI and image publishing) turns red on every branch until the dependency is upgraded. A temporary, reviewed exception is `mix deps.audit --ignore-advisory-ids <ID>` in the `lint` alias in `mix.exs`, with a comment stating the reason and the date.
+- A failed test job blocks image publishing; "Re-run failed jobs" in GitHub re-runs the test job and then the publish job.
 
 ### Rotating the at-rest encryption key
 

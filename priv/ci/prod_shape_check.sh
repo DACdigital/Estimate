@@ -6,6 +6,15 @@
 # Superuser tests cannot see either failure class. Needs no psql: the
 # superuser setup goes through Postgrex via `mix run`.
 #
+# Scope - what this proves:
+#   - all migrations apply as a plain NOSUPERUSER database owner
+#   - under the prod runtime (MIX_ENV=prod, SET ROLE estimate_app), RLS isolates
+#     two organizations on `projects`, including by-id probes and the
+#     no-org-context case.
+# What it does NOT prove: isolation is probed on `projects` only. Other tables,
+# policy correctness per table, and non-RLS authorization are not covered here;
+# there is no whole-schema RLS catalog guard yet.
+#
 # Env (optional):
 #   PRODSHAPE_ADMIN_URL  superuser URL, default ecto://postgres:postgres@localhost:5499/postgres
 # Only ever touches database estimate_prodshape and role estimate_prodshape_owner.
