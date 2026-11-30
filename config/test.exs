@@ -68,3 +68,6 @@ config :argon2_elixir, t_cost: 1, m_cost: 8
 # test/support/google_strategy_stub.ex.
 config :estimate, :google_oauth, client_id: "test-client-id", client_secret: "test-client-secret"
 config :estimate, :google_strategy, Estimate.TestSupport.GoogleStrategyStub
+
+# SMTP delivery goes to a stub adapter (no network); see test/support/smtp_adapter_stub.ex.
+config :estimate, :smtp_adapter, Estimate.TestSupport.SMTPAdapterStub

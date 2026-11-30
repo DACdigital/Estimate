@@ -2,7 +2,6 @@ defmodule Estimate.Mailer do
   use Swoosh.Mailer, otp_app: :estimate
 
   alias Estimate.Organizations
-  alias Swoosh.Adapters.SMTP
 
   def deliver_with_org_smtp(%Swoosh.Email{} = email, org) do
     password = Organizations.get_decrypted_smtp_password(org)
@@ -17,8 +16,11 @@ defmodule Estimate.Mailer do
       ssl: org.smtp_port == 465
     ]
 
-    SMTP.deliver(email, config)
+    smtp_adapter().deliver(email, config)
   end
+
+  # Test seam: tests swap in a stub adapter (test/support/smtp_adapter_stub.ex).
+  defp smtp_adapter, do: Application.get_env(:estimate, :smtp_adapter, Swoosh.Adapters.SMTP)
 
   @doc """
   Short, human text for an error returned by `deliver_with_org_smtp/2`.

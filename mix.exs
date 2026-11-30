@@ -30,6 +30,7 @@ defmodule Estimate.MixProject do
           Estimate.TemplatesFixtures,
           EstimateWeb.EstimatorLiveHelpers,
           Estimate.TestSupport.GoogleStrategyStub,
+          Estimate.TestSupport.SMTPAdapterStub,
           EstimateWeb.TestSupport.SafeEventsBareLive,
           EstimateWeb.TestSupport.SafeEventsDeepLive,
           SafeEventsOutside,
