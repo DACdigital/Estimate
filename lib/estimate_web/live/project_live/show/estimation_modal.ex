@@ -239,7 +239,7 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
 
   # The document's currency code (case-insensitive) switches the modal's currency when
   # the organization has it; no code or an unknown one leaves the current currency.
-  defp apply_document_currency(socket, nil), do: socket
+  defp apply_document_currency(socket, code) when not is_binary(code), do: socket
 
   defp apply_document_currency(socket, code) do
     case Enum.find(socket.assigns.currencies, &(String.upcase(&1.code) == String.upcase(code))) do

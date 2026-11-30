@@ -765,6 +765,34 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
       assert EstimationEngine.get_estimation!(created.id, org.id).currency.code == "EUR"
     end
 
+    test "a non-text currency in a pasted or uploaded document is a validation error", ctx do
+      %{conn: conn, org: org, project: project, owner: owner} = ctx
+      {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))
+      open_modal(lv)
+      pick_source(lv, "json")
+      before = assigns(lv).modal_currency_id
+
+      for bad <- [123, false, [], %{}] do
+        doc =
+          Jason.encode!(%{
+            "currency" => bad,
+            "epics" => [%{"name" => "E", "tasks" => [%{"name" => "T"}]}]
+          })
+
+        for html <- [paste(lv, doc), render_hook(lv, "json_file_uploaded", %{"content" => doc})] do
+          assert html =~ "&quot;currency&quot; must be a string"
+          assert assigns(lv).json_error == ~s("currency" must be a string)
+        end
+
+        assert assigns(lv).json_parsed == nil
+        assert assigns(lv).modal_currency_id == before
+      end
+
+      # the dialog is still usable: a valid document goes through afterwards
+      paste(lv, paste_doc("eur"))
+      assert assigns(lv).json_parsed
+    end
+
     test "after pasting, a manual change of the currency select wins", ctx do
       %{conn: conn, org: org, project: project, owner: owner} = ctx
       currencies = Currencies.list_currencies(org.id)

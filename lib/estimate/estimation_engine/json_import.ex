@@ -10,6 +10,8 @@ defmodule Estimate.EstimationEngine.JsonImport do
   # Descriptions have no schema cap (text columns); this one bounds the input.
   @max_description_length 10_000
   @valid_priorities Task.priorities()
+  # a currency code ("EUR"); generous, it is only compared with the organization's codes
+  @max_currency_length 255
 
   @doc """
   Parses a JSON string and validates the estimation structure.
@@ -58,7 +60,8 @@ defmodule Estimate.EstimationEngine.JsonImport do
   defp validate_epics(_), do: {:error, "Missing required field \"epics\""}
 
   defp validate_document_fields(decoded) do
-    with :ok <- optional_text(decoded, "estimation", Estimation.max_name_length(), nil) do
+    with :ok <- optional_text(decoded, "estimation", Estimation.max_name_length(), nil),
+         :ok <- optional_text(decoded, "currency", @max_currency_length, nil) do
       optional_text(decoded, "description", @max_description_length, nil)
     end
   end

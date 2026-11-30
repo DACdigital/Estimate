@@ -225,6 +225,17 @@ defmodule Estimate.EstimationEngine.JsonImportTest do
       assert with_name.(7) == {:error, ~s("estimation" must be a string)}
     end
 
+    test "currency must be a string or null" do
+      with_currency = fn c -> validate(doc([epic([task()])], %{"currency" => c})) end
+
+      for bad <- [123, false, true, [], ["EUR"], %{}, %{"code" => "EUR"}] do
+        assert with_currency.(bad) == {:error, ~s("currency" must be a string)}
+      end
+
+      assert {:ok, %{currency: "eur"}} = with_currency.("eur")
+      assert {:ok, %{currency: nil}} = with_currency.(nil)
+    end
+
     test "document description must be a string or null" do
       with_description = fn d -> validate(doc([epic([task()])], %{"description" => d})) end
 
