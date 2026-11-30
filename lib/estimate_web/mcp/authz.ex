@@ -48,6 +48,8 @@ defmodule EstimateWeb.MCP.Authz do
   @doc """
   Read visibility of a project's collaborators: org admins and any collaborator.
   Everyone else gets `:not_found`, the same answer as for a missing project.
+  `project_collaborators` has no RLS, so the caller must have verified
+  `project_id` against its org first (`ensure_project/2`).
   """
   def require_can_view_project(project_id, %{role: role, user_id: user_id}) do
     if role in Membership.admin_roles() or collaborator_role(project_id, user_id) != nil,

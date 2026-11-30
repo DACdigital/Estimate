@@ -84,4 +84,29 @@ defmodule Estimate.Portfolio.CollaboratorLastOwnerTest do
     assert {:error, %Ecto.Changeset{}} = Portfolio.update_collaborator_role(editor, "boss")
     assert role_of(editor) == "editor"
   end
+
+  test "a collaborator that was already removed is :not_found, not a crash", %{
+    org: org,
+    project: project
+  } do
+    viewer = collab(org, project, "viewer")
+    assert {:ok, _} = Portfolio.remove_collaborator(viewer)
+
+    # `viewer` is now a stale struct, as a concurrent caller would hold
+    assert {:error, :not_found} = Portfolio.remove_collaborator(viewer)
+    assert {:error, :not_found} = Portfolio.update_collaborator_role(viewer, "editor")
+  end
+
+  # The Ecto sandbox shares one connection, so real lock contention cannot be
+  # exercised here; this pins that the query is valid SQL and the contract.
+  test "lock_owner_rows_of_projects_owned_by/2 is :ok for owners and non-owners alike", %{
+    org: org,
+    project: project
+  } do
+    owner = Repo.get_by!(ProjectCollaborator, project_id: project.id, role: "owner")
+    viewer = collab(org, project, "viewer")
+
+    assert :ok = Portfolio.lock_owner_rows_of_projects_owned_by(owner.user_id, org.id)
+    assert :ok = Portfolio.lock_owner_rows_of_projects_owned_by(viewer.user_id, org.id)
+  end
 end

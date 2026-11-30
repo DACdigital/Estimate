@@ -327,6 +327,32 @@ defmodule Estimate.Portfolio do
     end)
   end
 
+  @doc """
+  Locks (`FOR UPDATE`, stable order) the owner rows of every project in `org_id`
+  that `user_id` owns. Call inside a transaction before deciding whether the
+  user is a project's last owner, so the decision cannot race
+  `update_collaborator_role/2` / `remove_collaborator/1`.
+  """
+  def lock_owner_rows_of_projects_owned_by(user_id, org_id) do
+    owned_project_ids =
+      from(pc in ProjectCollaborator,
+        join: p in Project,
+        on: p.id == pc.project_id,
+        where: pc.user_id == ^user_id and pc.role == "owner" and p.organization_id == ^org_id,
+        select: pc.project_id
+      )
+
+    from(pc in ProjectCollaborator,
+      where: pc.role == "owner" and pc.project_id in subquery(owned_project_ids),
+      order_by: pc.id,
+      select: pc.id,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.all()
+
+    :ok
+  end
+
   ## Collaborator permissions
 
   def can_change_role?(can_manage, current_user, collab) do
@@ -367,12 +393,13 @@ defmodule Estimate.Portfolio do
 
   @doc """
   Changes a collaborator's role. Returns `{:error, :last_owner}` when that would
-  leave the project without an owner.
+  leave the project without an owner, and `{:error, :not_found}` when the
+  collaborator no longer exists.
   """
   def update_collaborator_role(%ProjectCollaborator{} = collab, role) do
     Repo.ensure_org_context(fn ->
-      guard_last_owner(collab, role != "owner", fn ->
-        collab
+      guard_last_owner(collab, role != "owner", fn fresh ->
+        fresh
         |> ProjectCollaborator.changeset(%{role: role})
         |> Repo.update()
       end)
@@ -381,39 +408,56 @@ defmodule Estimate.Portfolio do
 
   @doc """
   Removes a collaborator. Returns `{:error, :last_owner}` when that would leave
-  the project without an owner.
+  the project without an owner, and `{:error, :not_found}` when the
+  collaborator no longer exists.
   """
   def remove_collaborator(%ProjectCollaborator{} = collab) do
     Repo.ensure_org_context(fn ->
-      guard_last_owner(collab, true, fn -> Repo.delete(collab) end)
+      guard_last_owner(collab, true, &Repo.delete/1)
     end)
   end
 
   # Runs `write` unless it would strip the project of its last owner. The owner
   # rows are locked first, so concurrent demotions/removals serialize and the
-  # second one sees the first one's result. Reads the database, not
-  # `collab.role`, so a stale struct cannot slip through.
+  # second one sees the first one's result. The target row is then re-read
+  # `FOR UPDATE`: a row deleted by a concurrent caller is `:not_found` (not a
+  # stale-struct crash) and `write` receives the fresh row. Reads the database,
+  # not `collab.role`, so a stale struct cannot slip through.
   # Do not call inside an outer `Repo.transaction/1`: a rollback here would
   # abort the outer transaction too.
   defp guard_last_owner(%ProjectCollaborator{} = collab, loses_owner?, write) do
     Repo.transaction(fn ->
-      owner_ids =
-        from(pc in ProjectCollaborator,
-          where: pc.project_id == ^collab.project_id and pc.role == "owner",
-          select: pc.id,
-          lock: "FOR UPDATE"
-        )
-        |> Repo.all()
+      owner_ids = lock_owner_ids(collab.project_id)
 
-      if loses_owner? and owner_ids == [collab.id] do
-        Repo.rollback(:last_owner)
-      else
-        case write.() do
-          {:ok, result} -> result
-          {:error, reason} -> Repo.rollback(reason)
-        end
+      case Repo.one(
+             from(pc in ProjectCollaborator, where: pc.id == ^collab.id, lock: "FOR UPDATE")
+           ) do
+        nil ->
+          Repo.rollback(:not_found)
+
+        fresh ->
+          if loses_owner? and owner_ids == [fresh.id] do
+            Repo.rollback(:last_owner)
+          else
+            case write.(fresh) do
+              {:ok, result} -> result
+              {:error, reason} -> Repo.rollback(reason)
+            end
+          end
       end
     end)
+  end
+
+  # Locks the project's owner rows in a stable order (deterministic lock order
+  # avoids deadlocks between concurrent callers) and returns their ids.
+  defp lock_owner_ids(project_id) do
+    from(pc in ProjectCollaborator,
+      where: pc.project_id == ^project_id and pc.role == "owner",
+      order_by: pc.id,
+      select: pc.id,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.all()
   end
 
   def get_collaborator(project_id, user_id) do

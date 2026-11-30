@@ -274,6 +274,8 @@ defmodule EstimateWeb.MCP.Tools.WriteProjectMembersTest do
       project: project,
       target: target
     } do
+      before = roles(project)
+
       assert error(
                UpdateProjectMember.execute(
                  %{project_id: project.id, email: target.email, role: "editor"},
@@ -282,6 +284,7 @@ defmodule EstimateWeb.MCP.Tools.WriteProjectMembersTest do
              ) == "not a project member"
 
       refute Map.has_key?(roles(project), target.id)
+      assert roles(project) == before
     end
 
     test "a foreign-org project is not found", %{owner: owner, org: org} do

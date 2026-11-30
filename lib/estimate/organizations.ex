@@ -372,6 +372,10 @@ defmodule Estimate.Organizations do
             )
             |> Repo.all()
 
+          # Same locks as Portfolio.remove_collaborator/1, so the sole-project-owner
+          # check below cannot race a concurrent owner removal/demotion.
+          :ok = Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(user_id, org_id)
+
           cond do
             membership.role == "owner" and length(owners) == 1 ->
               Repo.rollback(:sole_owner)
@@ -406,52 +410,62 @@ defmodule Estimate.Organizations do
       org_id = membership.organization_id
       removed_user_id = membership.user_id
 
-      with :ok <- validate_reassignments(reassignments, org_id, removed_user_id) do
-        org_project_ids =
-          from(p in Project, where: p.organization_id == ^org_id, select: p.id)
+      org_project_ids =
+        from(p in Project, where: p.organization_id == ^org_id, select: p.id)
 
-        multi =
-          reassignments
-          |> Enum.reduce(Ecto.Multi.new(), fn {project_id, new_owner_id}, multi ->
-            Ecto.Multi.run(multi, {:reassign, project_id}, fn _repo, _ ->
-              upsert_owner(project_id, new_owner_id)
-            end)
+      # Lock the owner rows first, then validate: the "is the removed user a
+      # sole project owner?" decision must not race
+      # Portfolio.remove_collaborator/1 / update_collaborator_role/2.
+      multi =
+        Ecto.Multi.new()
+        |> Ecto.Multi.run(:validate, fn _repo, _ ->
+          :ok = Estimate.Portfolio.lock_owner_rows_of_projects_owned_by(removed_user_id, org_id)
+
+          with :ok <- validate_reassignments(reassignments, org_id, removed_user_id),
+               do: {:ok, :valid}
+        end)
+
+      multi =
+        reassignments
+        |> Enum.reduce(multi, fn {project_id, new_owner_id}, multi ->
+          Ecto.Multi.run(multi, {:reassign, project_id}, fn _repo, _ ->
+            upsert_owner(project_id, new_owner_id)
           end)
-          |> Ecto.Multi.delete_all(
-            :collaborators,
-            from(pc in ProjectCollaborator,
-              where: pc.user_id == ^removed_user_id and pc.project_id in subquery(org_project_ids)
-            )
+        end)
+        |> Ecto.Multi.delete_all(
+          :collaborators,
+          from(pc in ProjectCollaborator,
+            where: pc.user_id == ^removed_user_id and pc.project_id in subquery(org_project_ids)
           )
-          |> Ecto.Multi.run(:revoke_mcp_key, fn _repo, _changes ->
-            # Otherwise a rejoin silently resurrects the old key (verify_api_key
-            # rejects while removed, but the row outlives the membership).
-            # An admin deleting ANOTHER user's key row hits the mcp_api_keys
-            # own-key RLS policy (user_id = current_user_id()), which would
-            # silently filter this out under the acting admin's org context —
-            # bypass via without_rls, same system-level escape hatch as
-            # MCP.verify_api_key/1. Delete directly rather than through
-            # MCP.revoke_api_key/2: that function wraps itself in
-            # ensure_org_context, which would re-set the blocking role/context
-            # right back inside this without_rls block.
-            Repo.without_rls(fn ->
-              Repo.delete_all(
-                from(k in APIKey,
-                  where: k.user_id == ^removed_user_id and k.organization_id == ^org_id
-                )
+        )
+        |> Ecto.Multi.run(:revoke_mcp_key, fn _repo, _changes ->
+          # Otherwise a rejoin silently resurrects the old key (verify_api_key
+          # rejects while removed, but the row outlives the membership).
+          # An admin deleting ANOTHER user's key row hits the mcp_api_keys
+          # own-key RLS policy (user_id = current_user_id()), which would
+          # silently filter this out under the acting admin's org context —
+          # bypass via without_rls, same system-level escape hatch as
+          # MCP.verify_api_key/1. Delete directly rather than through
+          # MCP.revoke_api_key/2: that function wraps itself in
+          # ensure_org_context, which would re-set the blocking role/context
+          # right back inside this without_rls block.
+          Repo.without_rls(fn ->
+            Repo.delete_all(
+              from(k in APIKey,
+                where: k.user_id == ^removed_user_id and k.organization_id == ^org_id
               )
+            )
 
-              Estimate.MCP.OAuth.revoke_for_membership(removed_user_id, org_id)
-            end)
-
-            {:ok, :revoked}
+            Estimate.MCP.OAuth.revoke_for_membership(removed_user_id, org_id)
           end)
-          |> Ecto.Multi.delete(:membership, membership)
 
-        case Repo.transaction(multi) do
-          {:ok, %{membership: m}} -> {:ok, m}
-          {:error, _op, changeset, _} -> {:error, changeset}
-        end
+          {:ok, :revoked}
+        end)
+        |> Ecto.Multi.delete(:membership, membership)
+
+      case Repo.transaction(multi) do
+        {:ok, %{membership: m}} -> {:ok, m}
+        {:error, _op, changeset, _} -> {:error, changeset}
       end
     end)
   end

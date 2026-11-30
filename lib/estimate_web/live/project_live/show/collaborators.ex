@@ -100,10 +100,16 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
             {:noreply, reload_collaborators(socket, "Role updated")}
 
           {:error, :last_owner} ->
-            {:noreply, put_flash(socket, :error, "Cannot demote the last project owner")}
+            {:noreply,
+             socket
+             |> refresh_collaborators()
+             |> put_flash(:error, "Cannot demote the last project owner")}
 
           {:error, _} ->
-            {:noreply, put_flash(socket, :error, "Could not update role")}
+            {:noreply,
+             socket
+             |> refresh_collaborators()
+             |> put_flash(:error, "Could not update role")}
         end
       else
         {:noreply, put_flash(socket, :error, "Not authorized")}
@@ -149,28 +155,33 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
           {:error, :last_owner} ->
             {:noreply,
              socket
+             |> refresh_collaborators()
              |> put_flash(:error, "Cannot remove the last project owner")
              |> assign(:removing_collaborator, nil)}
 
           {:error, _} ->
             {:noreply,
              socket
+             |> refresh_collaborators()
              |> put_flash(:error, "Could not remove collaborator")
              |> assign(:removing_collaborator, nil)}
         end
     end
   end
 
-  defp reload_collaborators(socket, flash_msg) do
+  defp refresh_collaborators(socket) do
     project_id = socket.assigns.project.id
     org_id = socket.assigns.org_id
-    collaborators = Portfolio.list_collaborators(project_id)
-    available = Portfolio.list_available_members(project_id, org_id)
 
     socket
+    |> assign(:collaborators, Portfolio.list_collaborators(project_id))
+    |> assign(:available_members, Portfolio.list_available_members(project_id, org_id))
+  end
+
+  defp reload_collaborators(socket, flash_msg) do
+    socket
+    |> refresh_collaborators()
     |> put_flash(:info, flash_msg)
-    |> assign(:collaborators, collaborators)
-    |> assign(:available_members, available)
     |> assign(:selected_member, nil)
     |> assign(:member_search, "")
     |> assign(:selected_role, "viewer")

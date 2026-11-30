@@ -1889,6 +1889,7 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
 
       assert html =~ "Cannot demote the last project owner"
       assert Portfolio.get_collaborator(project.id, owner.id).role == "owner"
+      assert Enum.find(assigns(lv).collaborators, &(&1.id == owner_collab.id)).role == "owner"
     end
   end
 
