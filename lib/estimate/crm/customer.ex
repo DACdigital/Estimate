@@ -3,6 +3,7 @@ defmodule Estimate.CRM.Customer do
 
   use Estimate.Schema
   import Ecto.Changeset
+  import Estimate.ChangesetHelpers, only: [validate_name: 2]
 
   schema "customers" do
     field :key, :string
@@ -29,9 +30,9 @@ defmodule Estimate.CRM.Customer do
       :description,
       :default_currency_id
     ])
-    |> validate_required([:key, :name])
+    |> validate_required([:key])
+    |> validate_name(200)
     |> validate_length(:key, min: 2, max: 20)
-    |> validate_length(:name, min: 1, max: 200)
     |> validate_format(:country, ~r/^[A-Z]{2}$/,
       message: "must be 2-letter ISO code (e.g., US, DE)"
     )

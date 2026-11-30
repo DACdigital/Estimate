@@ -1,10 +1,13 @@
 defmodule Estimate.SchemaIndexesTest do
   use Estimate.DataCase, async: true
 
+  alias Ecto.Adapters.SQL
+  alias Estimate.Repo
+
   defp index_defs(table) do
     %{rows: rows} =
-      Ecto.Adapters.SQL.query!(
-        Estimate.Repo,
+      SQL.query!(
+        Repo,
         "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = $1",
         [table]
       )

@@ -194,7 +194,7 @@ defmodule Estimate.AccountsTest do
 
       assert Organizations.list_pending_join_requests(org.id) == []
 
-      resolved = Organizations.get_join_request!(request.id)
+      resolved = Organizations.get_join_request!(request.id, org.id)
       assert resolved.status == "approved"
       assert resolved.reviewed_by_id == inviter.id
       assert resolved.reviewed_at
@@ -250,7 +250,7 @@ defmodule Estimate.AccountsTest do
 
       assert membership.id == existing.id
       assert membership.role == "admin"
-      assert Organizations.get_join_request!(request.id).status == "approved"
+      assert Organizations.get_join_request!(request.id, org.id).status == "approved"
 
       assert [_only_one] =
                Organizations.list_organization_members(org.id)

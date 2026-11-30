@@ -736,8 +736,6 @@ defmodule Estimate.Organizations do
     |> Repo.all()
   end
 
-  def get_join_request!(id), do: Repo.get!(JoinRequest, id)
-
   def get_join_request!(id, org_id) do
     from(jr in JoinRequest, where: jr.id == ^id and jr.organization_id == ^org_id)
     |> Repo.one!()
