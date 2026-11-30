@@ -135,10 +135,13 @@ defmodule Estimate.Portfolio.CollaboratorLastOwnerTest do
   test "a project that already has no owner does not block non-owner changes, and can be given one",
        %{org: org, project: project, owner_collab: owner_collab} do
     editor = collab(org, project, "editor")
+    viewer = collab(org, project, "viewer")
     # diverge: legacy data with zero owners (reachable before this rule existed)
     Repo.update_all(from(pc in ProjectCollaborator, where: pc.id == ^owner_collab.id),
       set: [role: "editor"]
     )
+
+    assert {:ok, _} = Portfolio.remove_collaborator(viewer)
 
     assert {:ok, %ProjectCollaborator{role: "owner"}} =
              Portfolio.update_collaborator_role(editor, "owner")
