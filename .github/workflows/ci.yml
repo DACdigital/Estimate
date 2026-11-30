@@ -40,16 +40,17 @@ jobs:
 
       - uses: erlef/setup-beam@v1
         with:
-          elixir-version: "1.18.4"
-          otp-version: "28.3.1"
+          # Keep in sync with Dockerfile ARGs and .tool-versions.
+          elixir-version: "1.20.4"
+          otp-version: "29.1.1"
 
       - uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-
+          key: ${{ runner.os }}-mix-1.20.4-otp29.1.1-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-1.20.4-otp29.1.1-
 
       - run: mix deps.get
 

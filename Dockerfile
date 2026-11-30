@@ -1,6 +1,6 @@
-ARG ELIXIR_VERSION=1.18.4
-ARG OTP_VERSION=28.3.1
-ARG DEBIAN_VERSION=bookworm-20260202-slim
+ARG ELIXIR_VERSION=1.20.4
+ARG OTP_VERSION=29.1.1
+ARG DEBIAN_VERSION=bookworm-20261005-slim
 ARG NODE_VERSION=22
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
@@ -66,6 +66,7 @@ RUN apt-get update -y && \
       libstdc++6 \
       openssl \
       libncurses6 \
+      libsctp1 \
       locales \
       ca-certificates \
       wget \
