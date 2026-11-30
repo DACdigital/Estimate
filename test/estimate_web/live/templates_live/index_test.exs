@@ -325,19 +325,23 @@ defmodule EstimateWeb.TemplatesLive.IndexTest do
       assert names(ctx.org) == []
     end
 
-    test "delete_template after confirm_delete (which itself is not guarded)", ctx do
+    test "confirm_delete opens no modal, and delete_template deletes nothing", ctx do
       template = template_fixture(ctx.org, %{name: "Protected"})
       lv = mount_as(ctx.conn, ctx.member, ctx.org)
 
-      render_hook(lv, "confirm_delete", %{"id" => template.id})
-      assert has_element?(lv, "#delete-template-modal", "Protected")
+      assert render_hook(lv, "confirm_delete", %{"id" => template.id}) =~ "Not authorized"
+      refute has_element?(lv, "#delete-template-modal")
 
-      lv
-      |> element("#delete-template-modal button[phx-click=delete_template]")
-      |> render_click()
-
-      assert render(lv) =~ "Not authorized"
+      assert render_hook(lv, "delete_template", %{}) =~ "Not authorized"
       assert names(ctx.org) == ["Protected"]
+    end
+
+    test "an admin's confirm_delete still opens the modal", ctx do
+      template = template_fixture(ctx.org, %{name: "Deletable"})
+      lv = mount_as(ctx.conn, ctx.owner, ctx.org)
+
+      render_hook(lv, "confirm_delete", %{"id" => template.id})
+      assert has_element?(lv, "#delete-template-modal", "Deletable")
     end
   end
 

@@ -259,6 +259,13 @@ defmodule EstimateWeb.CustomerLive.Index do
     |> assign(:form, to_form(changeset))
   end
 
+  # Editing is admin-only (saving is refused anyway); do not even show the modal.
+  defp apply_action(%{assigns: %{is_admin: false}} = socket, :edit, _params) do
+    socket
+    |> put_flash(:error, "Not authorized")
+    |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/customers")
+  end
+
   defp apply_action(socket, :edit, %{"id" => id}) do
     customer = CRM.get_customer!(id, socket.assigns.org_id)
     changeset = CRM.change_customer(customer)

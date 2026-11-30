@@ -49,6 +49,31 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
     end
   end
 
+  describe "organization name length hint" do
+    test "the hint states the limit the validation enforces", %{conn: conn, org: org} do
+      max = Estimate.Accounts.Organization.name_max_length()
+      {:ok, lv, _} = live(conn, settings_path(org))
+
+      assert has_element?(lv, "#org-name-hint", "#{max} characters at maximum")
+
+      ok_name = String.duplicate("a", max)
+      lv |> form("#org-form", %{"organization" => %{"name" => ok_name}}) |> render_submit()
+      assert Repo.reload!(org).name == ok_name
+
+      too_long = ok_name <> "a"
+
+      html =
+        lv |> form("#org-form", %{"organization" => %{"name" => too_long}}) |> render_submit()
+
+      assert html =~ "should be at most #{max} character"
+      assert Repo.reload!(org).name == ok_name
+    end
+
+    test "the limit is 100 (not the 32 the hint used to claim)" do
+      assert Estimate.Accounts.Organization.name_max_length() == 100
+    end
+  end
+
   describe "security settings (admin)" do
     test "enabling 2FA enforcement sets the grace period and deadlines for members without 2FA",
          %{conn: conn, org: org} do

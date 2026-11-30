@@ -200,15 +200,28 @@ defmodule EstimateWeb.CustomerLive.IndexFormsTest do
       assert customer_names(ctx.org) == []
     end
 
-    test "opening the edit URL and submitting the form is refused (edit)", ctx do
+    test "opening the edit URL redirects to the list with Not authorized, no modal", ctx do
       customer = customer_fixture(ctx.org, %{"name" => "Admin only"})
-      lv = mount_as(ctx.conn, ctx.member, customers_path(ctx.org) <> "/#{customer.id}/edit")
+      path = customers_path(ctx.org) <> "/#{customer.id}/edit"
 
-      lv
-      |> form("#customer-form", %{"customer" => %{"name" => "Member rename"}})
-      |> render_submit()
+      assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+               live(log_in_user(ctx.conn, ctx.member), path)
 
-      assert render(lv) =~ "Not authorized"
+      assert to == customers_path(ctx.org)
+      assert flash["error"] == "Not authorized"
+
+      lv = mount_as(ctx.conn, ctx.member, customers_path(ctx.org))
+      refute has_element?(lv, "#customer-form")
+      assert CRM.get_customer!(customer.id, ctx.org.id).name == "Admin only"
+    end
+
+    test "a forged save from the list is refused", ctx do
+      customer = customer_fixture(ctx.org, %{"name" => "Admin only"})
+      lv = mount_as(ctx.conn, ctx.member, customers_path(ctx.org))
+
+      assert render_submit(lv, "save", %{"customer" => %{"name" => "Member rename"}}) =~
+               "Not authorized"
+
       assert CRM.get_customer!(customer.id, ctx.org.id).name == "Admin only"
     end
   end

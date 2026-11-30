@@ -45,11 +45,16 @@ defmodule Estimate.Accounts.Organization do
     timestamps()
   end
 
+  @name_max_length 100
+
+  @doc "Longest allowed organization name (the settings page hint reads this)."
+  def name_max_length, do: @name_max_length
+
   def changeset(organization, attrs) do
     organization
     |> cast(attrs, [:name])
     |> validate_required([:name])
-    |> validate_length(:name, min: 2, max: 100)
+    |> validate_length(:name, min: 2, max: @name_max_length)
   end
 
   def ai_settings_changeset(organization, attrs) do

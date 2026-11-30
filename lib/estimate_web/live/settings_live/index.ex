@@ -39,7 +39,9 @@ defmodule EstimateWeb.SettingsLive.Index do
               </div>
             </div>
             <div class="px-6 py-3 bg-base-100 border-t border-base-300 flex items-center justify-between">
-              <p class="text-sm text-base-content/60">Please use 32 characters at maximum.</p>
+              <p id="org-name-hint" class="text-sm text-base-content/60">
+                Please use {Estimate.Accounts.Organization.name_max_length()} characters at maximum.
+              </p>
               <button
                 :if={@can_edit}
                 type="submit"
