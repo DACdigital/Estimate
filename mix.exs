@@ -24,6 +24,7 @@ defmodule Estimate.MixProject do
           Estimate.AccountsFixtures,
           Estimate.CRMFixtures,
           Estimate.EstimationEngineFixtures,
+          Estimate.ExactEstimationFixtures,
           Estimate.MCPFixtures,
           Estimate.MCPTestHelpers,
           Estimate.PortfolioFixtures,

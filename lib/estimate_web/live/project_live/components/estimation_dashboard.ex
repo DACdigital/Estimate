@@ -72,6 +72,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
           <div class="text-right">
             <p class="text-xs text-base-content/40">Based on</p>
             <.link
+              id="dash-estimation-link"
               navigate={
                 ~p"/org/#{@org_id}/projects/#{@project.id}/estimations/#{@estimation.id}/estimator"
               }
@@ -86,7 +87,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
       <div class="p-6">
         <%!-- Summary Cards --%>
         <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <div class="border border-base-300 rounded-lg p-4">
+          <div id="dash-card-base" class="border border-base-300 rounded-lg p-4">
             <p class="text-[10px] font-semibold text-base-content/60 uppercase tracking-wide mb-1">
               Base
             </p>
@@ -94,7 +95,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <p class="text-sm text-base-content/60">{format_cost(@base_cost, @currency)}</p>
           </div>
 
-          <div class="border border-base-300 rounded-lg p-4">
+          <div id="dash-card-pm" class="border border-base-300 rounded-lg p-4">
             <p class="text-[10px] font-semibold text-base-content/60 uppercase tracking-wide mb-1">
               PM Overhead
             </p>
@@ -102,7 +103,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <p class="text-sm text-base-content/60">{format_cost(@pm_cost, @currency)}</p>
           </div>
 
-          <div class="border border-base-300 rounded-lg p-4">
+          <div id="dash-card-qa" class="border border-base-300 rounded-lg p-4">
             <p class="text-[10px] font-semibold text-base-content/60 uppercase tracking-wide mb-1">
               QA Overhead
             </p>
@@ -110,7 +111,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <p class="text-sm text-base-content/60">{format_cost(@qa_cost, @currency)}</p>
           </div>
 
-          <div class="border border-base-300 rounded-lg p-4">
+          <div id="dash-card-risk" class="border border-base-300 rounded-lg p-4">
             <p class="text-[10px] font-semibold text-base-content/60 uppercase tracking-wide mb-1">
               Risk Buffer
             </p>
@@ -118,7 +119,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <p class="text-sm text-base-content/60">{format_cost(@risk_cost, @currency)}</p>
           </div>
 
-          <div class="bg-neutral rounded-lg p-4">
+          <div id="dash-card-total" class="bg-neutral rounded-lg p-4">
             <p class="text-[10px] font-semibold text-neutral-content/60 uppercase tracking-wide mb-1">
               Final Total
             </p>
@@ -131,6 +132,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
         <div class="mt-6 border-b border-base-300">
           <nav class="flex gap-6">
             <button
+              id="dash-tab-by_role"
               phx-click="set_dashboard_tab"
               phx-value-tab="by_role"
               class={"pb-2 px-1 text-sm font-medium border-b-2 transition-colors #{if @dashboard_tab == :by_role, do: "border-base-content text-base-content", else: "border-transparent text-base-content/60 hover:text-base-content/80"}"}
@@ -138,6 +140,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
               By Role
             </button>
             <button
+              id="dash-tab-by_epic"
               phx-click="set_dashboard_tab"
               phx-value-tab="by_epic"
               class={"pb-2 px-1 text-sm font-medium border-b-2 transition-colors #{if @dashboard_tab == :by_epic, do: "border-base-content text-base-content", else: "border-transparent text-base-content/60 hover:text-base-content/80"}"}
@@ -145,6 +148,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
               By Epic
             </button>
             <button
+              id="dash-tab-by_priority"
               phx-click="set_dashboard_tab"
               phx-value-tab="by_priority"
               class={"pb-2 px-1 text-sm font-medium border-b-2 transition-colors #{if @dashboard_tab == :by_priority, do: "border-base-content text-base-content", else: "border-transparent text-base-content/60 hover:text-base-content/80"}"}
@@ -197,7 +201,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <% risk_c = Calculator.role_overhead_cost(base_c, role.risk_buffer) %>
             <% final_h = base_h |> Decimal.add(pm_h) |> Decimal.add(qa_h) |> Decimal.add(risk_h) %>
             <% final_c = base_c |> Decimal.add(pm_c) |> Decimal.add(qa_c) |> Decimal.add(risk_c) %>
-            <tr class="hover:bg-base-200">
+            <tr id={"dash-role-#{role.id}"} class="hover:bg-base-200">
               <td class="px-3 py-3">
                 <span class="font-medium text-base-content">{role.name}</span>
                 <span class="text-base-content/40 ml-1">({role.abbreviation})</span>
@@ -231,7 +235,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
           <% end %>
         </tbody>
         <tfoot>
-          <tr class="border-t-2 border-base-content/20 bg-base-200">
+          <tr id="dash-role-total" class="border-t-2 border-base-content/20 bg-base-200">
             <td class="px-3 py-3 font-semibold text-base-content" colspan="2">Total</td>
             <td class="px-3 py-3 text-right">
               <div class="font-semibold text-base-content">
@@ -298,7 +302,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <% base_h = Calculator.epic_hours(epic) %>
             <% base_c = Calculator.epic_base_cost(epic, @roles) %>
             <% total_c = Calculator.epic_total_with_overhead(epic, @roles) %>
-            <tr class="hover:bg-base-200">
+            <tr id={"dash-epic-#{epic.id}"} class="hover:bg-base-200">
               <td class="px-3 py-3 font-medium text-base-content">{epic.name}</td>
               <td class="px-3 py-3 text-right text-base-content/60">{length(epic.tasks)}</td>
               <td class="px-3 py-3 text-right text-base-content">{format_hours_h(base_h)}</td>
@@ -312,7 +316,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
           <% end %>
         </tbody>
         <tfoot>
-          <tr class="border-t-2 border-base-content/20 bg-base-200 font-semibold">
+          <tr id="dash-epic-total" class="border-t-2 border-base-content/20 bg-base-200 font-semibold">
             <td class="px-3 py-3 text-base-content">Total</td>
             <td class="px-3 py-3 text-right text-base-content/70">
               {Enum.reduce(@epics, 0, fn e, acc -> acc + length(e.tasks) end)}
@@ -389,7 +393,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
         </thead>
         <tbody class="divide-y divide-base-content/10">
           <%= for data <- @priority_data do %>
-            <tr class="hover:bg-base-200">
+            <tr id={"dash-priority-#{data.priority}"} class="hover:bg-base-200">
               <td class="px-3 py-3">
                 <span class={"text-xs px-2 py-1 rounded font-medium #{priority_class(data.priority)}"}>
                   {priority_label(data.priority)}
@@ -404,7 +408,10 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
           <% end %>
         </tbody>
         <tfoot>
-          <tr class="border-t-2 border-base-content/20 bg-base-200 font-semibold">
+          <tr
+            id="dash-priority-total"
+            class="border-t-2 border-base-content/20 bg-base-200 font-semibold"
+          >
             <td class="px-3 py-3 text-base-content">Total</td>
             <td class="px-3 py-3 text-right text-base-content/70">
               {Enum.reduce(@priority_data, 0, fn d, acc -> acc + d.tasks end)}
