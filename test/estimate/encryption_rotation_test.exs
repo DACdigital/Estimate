@@ -138,5 +138,146 @@ defmodule Estimate.EncryptionRotationTest do
       assert fresh.smtp_password_nonce == n2
       assert fresh.smtp_key_version == 2
     end
+
+    test "a user row already on the current version is :unchanged and not touched" do
+      %{user: user} = user_with_totp_fixture()
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+      row = Repo.get!(User, user.id)
+
+      assert Rotation.rotate_user(row, 1) == :unchanged
+      assert Repo.get!(User, user.id).encrypted_totp_secret == row.encrypted_totp_secret
+      assert Repo.get!(User, user.id).totp_key_version == 1
+    end
+  end
+
+  describe "rows the update skips (lost the race to the lazy read-path)" do
+    # A BEFORE UPDATE trigger returning NULL makes the guarded UPDATE match
+    # zero rows, exactly what losing the race looks like to run/0. DDL is
+    # transactional, so the sandbox rolls the trigger back.
+    defp skip_all_updates(table) do
+      Repo.query!(
+        "CREATE FUNCTION skip_update_fn() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql",
+        []
+      )
+
+      Repo.query!(
+        "CREATE TRIGGER skip_update_trg BEFORE UPDATE ON #{table} FOR EACH ROW EXECUTE FUNCTION skip_update_fn()",
+        []
+      )
+    end
+
+    test "run/0 counts a user row it could not update as neither rotated nor failed" do
+      %{user: user} = user_with_totp_fixture()
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+      skip_all_updates("users")
+
+      assert %{users: 0, users_failed: 0} = Rotation.run()
+      assert Repo.get!(User, user.id).totp_key_version == 1
+    end
+
+    test "run/0 counts an organization row it could not update as neither rotated nor failed" do
+      %{organization: org} = user_with_organization_fixture()
+
+      {:ok, org} =
+        Organizations.update_smtp_settings(org, %{
+          "smtp_host" => "smtp.example.com",
+          "smtp_from_email" => "a@b.co",
+          "smtp_password" => "pw-secret"
+        })
+
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+      skip_all_updates("organizations")
+
+      assert %{organizations: 0, organizations_failed: 0} = Rotation.run()
+      assert Repo.reload!(org).smtp_key_version == 1
+    end
+  end
+
+  describe "organizations with two secrets" do
+    defp org_with_smtp_v1 do
+      %{organization: org} = user_with_organization_fixture()
+
+      {:ok, org} =
+        Organizations.update_smtp_settings(org, %{
+          "smtp_host" => "smtp.example.com",
+          "smtp_from_email" => "a@b.co",
+          "smtp_password" => "pw-secret"
+        })
+
+      org
+    end
+
+    test "only the secret that is behind is rotated; the current one keeps its ciphertext" do
+      org = org_with_smtp_v1()
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+
+      {:ok, org} = Organizations.update_ai_settings(org, %{"openrouter_api_key" => "sk-or-new-1"})
+      assert org.openrouter_key_version == 2
+      assert org.smtp_key_version == 1
+
+      assert Rotation.rotate_org(Repo.reload!(org), 2) == :ok
+
+      fresh = Repo.reload!(org)
+      assert fresh.smtp_key_version == 2
+      assert fresh.encrypted_openrouter_api_key == org.encrypted_openrouter_api_key
+      assert fresh.openrouter_api_key_nonce == org.openrouter_api_key_nonce
+      assert Organizations.get_decrypted_smtp_password(fresh) == "pw-secret"
+      assert Organizations.get_decrypted_api_key(fresh) == "sk-or-new-1"
+    end
+
+    test "an organization with no stored secrets is :unchanged" do
+      %{organization: org} = user_with_organization_fixture()
+      assert Rotation.rotate_org(Repo.reload!(org), 2) == :unchanged
+    end
+
+    test "a corrupt secret fails that organization (logged) but other organizations still rotate" do
+      bad = org_with_smtp_v1()
+      good = org_with_smtp_v1()
+
+      {1, _} =
+        Repo.update_all(from(o in Estimate.Accounts.Organization, where: o.id == ^bad.id),
+          set: [encrypted_smtp_password: :crypto.strong_rand_bytes(40)]
+        )
+
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+
+      log =
+        capture_log(fn ->
+          assert %{organizations: 1, organizations_failed: 1, users: 0, users_failed: 0} =
+                   Rotation.run()
+        end)
+
+      assert log =~ "rotate: could not re-encrypt organizations #{bad.id}"
+      assert Repo.reload!(bad).smtp_key_version == 1
+      assert Repo.reload!(good).smtp_key_version == 2
+      assert Organizations.get_decrypted_smtp_password(Repo.reload!(good)) == "pw-secret"
+    end
+
+    test "when one of two secrets is corrupt the organization is :failed and the good one is still rotated" do
+      org = org_with_smtp_v1()
+      {:ok, org} = Organizations.update_ai_settings(org, %{"openrouter_api_key" => "sk-or-keep"})
+
+      {1, _} =
+        Repo.update_all(from(o in Estimate.Accounts.Organization, where: o.id == ^org.id),
+          set: [encrypted_smtp_password: :crypto.strong_rand_bytes(40)]
+        )
+
+      Application.put_env(:estimate, Estimate.Encryption, key: @v2)
+      Encryption.load_keys()
+
+      capture_log(fn ->
+        assert Rotation.rotate_org(Repo.reload!(org), 2) == :failed
+      end)
+
+      fresh = Repo.reload!(org)
+      assert fresh.openrouter_key_version == 2
+      assert fresh.smtp_key_version == 1
+      assert Organizations.get_decrypted_api_key(fresh) == "sk-or-keep"
+    end
   end
 end

@@ -142,6 +142,78 @@ defmodule Estimate.EncryptionTest do
     assert log2 =~ "v1"
   end
 
+  test "an empty-string ENCRYPTION_KEY counts as not configured (v1 only)" do
+    set_key("")
+    Encryption.load_keys()
+    assert Encryption.current_version() == 1
+  end
+
+  test "an ENCRYPTION_KEY that is not base64 of exactly 32 bytes is refused at load" do
+    set_key(Base.encode64(:crypto.strong_rand_bytes(16)))
+
+    assert_raise ArgumentError, ~r/ENCRYPTION_KEY must be base64 of exactly 32 bytes/, fn ->
+      Encryption.load_keys()
+    end
+
+    set_key("not base64 !!")
+
+    assert_raise ArgumentError, ~r/ENCRYPTION_KEY must be base64/, fn ->
+      Encryption.load_keys()
+    end
+  end
+
+  test "a failed load leaves the previously loaded ring in force" do
+    set_key(nil)
+    Encryption.load_keys()
+    {:ok, n, ct, 1} = Encryption.encrypt("kept")
+
+    set_key("bad")
+    assert_raise ArgumentError, fn -> Encryption.load_keys() end
+
+    assert Encryption.current_version() == 1
+    assert {:ok, "kept"} = Encryption.decrypt(n, ct, 1)
+  end
+
+  test "the ring is loaded lazily from config when nothing has loaded it yet" do
+    set_key(@v2)
+    :persistent_term.erase({Encryption, :ring})
+
+    assert Encryption.current_version() == 2
+    {:ok, n, ct, 2} = Encryption.encrypt("lazy")
+    assert {:ok, "lazy"} = Encryption.decrypt(n, ct, 2)
+  end
+
+  test "decrypt/3 with non-binary or non-integer arguments is a plain :decrypt_failed (no raise, no log)" do
+    set_key(nil)
+    Encryption.load_keys()
+
+    log =
+      capture_log(fn ->
+        assert {:error, :decrypt_failed} = Encryption.decrypt(nil, <<0::128>>, 1)
+        assert {:error, :decrypt_failed} = Encryption.decrypt(<<0::96>>, nil, 1)
+        assert {:error, :decrypt_failed} = Encryption.decrypt(<<0::96>>, <<0::128>>, "1")
+      end)
+
+    assert log == ""
+  end
+
+  test "ciphertext tampering is detected (GCM tag) and nonces are never reused" do
+    set_key(nil)
+    Encryption.load_keys()
+    {:ok, n1, ct1, 1} = Encryption.encrypt("same")
+    {:ok, n2, ct2, 1} = Encryption.encrypt("same")
+    refute n1 == n2
+    refute ct1 == ct2
+
+    <<first, rest::binary>> = ct1
+    flipped = <<Bitwise.bxor(first, 1), rest::binary>>
+
+    capture_log(fn ->
+      assert {:error, :decrypt_failed} = Encryption.decrypt(n1, flipped, 1)
+      assert {:error, :decrypt_failed} = Encryption.decrypt(n2, ct1, 1)
+    end)
+  end
+
   test "key version columns exist with default 1" do
     for {t, c} <- [
           {"users", "totp_key_version"},
