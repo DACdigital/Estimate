@@ -2,16 +2,22 @@ name: CI
 
 # Safe for a public repo: `pull_request` runs fork code WITHOUT secrets and
 # with a read-only GITHUB_TOKEN. Never switch this to `pull_request_target`.
+# `workflow_call` is only reachable from workflows in this repo: docker.yml
+# calls it as its first job, so pushes to any branch/tag are tested there (no
+# `push` trigger here, otherwise main would run the suite twice). This job
+# needs no secrets; callers must not pass any (no `secrets: inherit`).
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+# When called, `github.workflow` and `github.ref` are the CALLER's ("Docker",
+# the pushed ref), so the group differs from a PR run's ("CI", refs/pull/N/merge)
+# and from docker.yml's own `docker-<ref>` group (equal groups would cancel the caller).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

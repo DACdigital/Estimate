@@ -2,7 +2,9 @@ name: Docker
 
 # Publish job holds credentials, so it triggers on push to any branch or tag
 # in this repo plus manual dispatch. Fork PRs can never reach it (no
-# pull_request trigger).
+# pull_request trigger). Nothing is published unless the `test` job (ci.yml,
+# called as a reusable workflow) of the SAME run passed: build-push needs it,
+# and helm-publish needs build-push.
 on:
   push:
     branches: ["**"]
@@ -20,7 +22,11 @@ env:
   IMAGE: docker.io/dacinfomotion/estimate
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build-push:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

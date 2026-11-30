@@ -356,6 +356,8 @@ docker run --rm -e SKIP_RLS_ROLE=true -e DATABASE_URL=... -e SECRET_KEY_BASE=...
   estimate /app/bin/migrate
 ```
 
+`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The image for a commit is published only after that commit's CI job (tests, lint, coverage ratchet and the prod-shape database check) passed in the same workflow run.
+
 ### Rotating the at-rest encryption key
 
 1. Generate a new key: `openssl rand -base64 32`.
