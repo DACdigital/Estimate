@@ -100,10 +100,56 @@ Rejected: a generic epic/task outline editor shared with the estimator — diffe
 
 ---
 
+## 4E — MCP project access tools (NEW feature; runs BEFORE 4D)
+
+Added 2026-11-30 on request (Discord thread "EstiMate MCP: zarządzanie dostępem do projektu", 2026-11-26): an assistant that creates an estimation must be able to see and change who has access to the project. Approved in chat: 4E before 4D; include the org-member lookup tool; removal allowed; last-owner rule moves into the context (web behaviour change).
+
+**Security baseline.** `project_collaborators` has RLS **disabled** (migration `20260211210417`), and `users`/`memberships` have none. Nothing below may rely on RLS: every tool resolves the project through `Portfolio.get_project!(id, claims.org_id)` (or `get_project_for_user!/2`) first, and resolves people only through a membership in `claims.org_id`.
+
+### E1 — context (`Estimate.Portfolio`, `Estimate.Organizations`)
+- `Portfolio.update_collaborator_role/2` and `Portfolio.remove_collaborator/1` return `{:error, :last_owner}` when the change would leave the project with no `"owner"` collaborator. Check and write run in one `Repo.transaction`, with the project's owner rows locked `FOR UPDATE` first, so two concurrent demotions/removals cannot both pass.
+- A project that already has zero owners is not blocked from non-owner changes.
+- `Organizations.get_member_by_email(org_id, email) :: %Membership{user: %User{}} | nil` — membership in that org whose user has that email (`users.email` is `citext`, so the match is case-insensitive); input is trimmed.
+- Web (`ProjectLive.Show.Collaborators`): `remove_collaborator` drops its own owner-count pre-check and maps `{:error, :last_owner}` to the existing flash `"Cannot remove the last project owner"`; `change_collaborator_role` maps it to `"Cannot demote the last project owner"`. **Behaviour change:** an org admin can no longer demote a project's only owner.
+
+### E2 — authorization (`EstimateWeb.MCP.Authz`)
+- `require_can_manage_project(project_id, claims) :: :ok | {:error, :unauthorized}` — org `owner`/`admin`, or a project collaborator with role `"owner"`. Mirrors the web's `:can_manage_collaborators`. Editors and viewers are refused.
+- Write tools gate with `ensure_project/2` then `require_can_manage_project/2` (unknown or foreign project → `not found`, before any authorization answer), on top of `Write.execute/3`'s write-scope and org write-toggle checks.
+
+### E3 — tools (5 new; catalog 24 → 29, write tools 13 → 16)
+People are addressed by **email**; responses carry `user_id`, `name`, `email`, `role`.
+
+| Tool | Kind | Params | Who | Result |
+|---|---|---|---|---|
+| `list_organization_members` | read | — | any org member | `%{members: [%{user_id, name, email, role}]}` (org role), ordered by name then email |
+| `list_project_members` | read | `project_id` | org admin, or any collaborator of that project (same split as `get_project`); otherwise `project not found` | `%{project_id, members: [%{user_id, name, email, role}]}` (project role), owners first, then name |
+| `add_project_member` | write | `project_id`, `email`, `role` (enum owner/editor/viewer, default `viewer`) | manage gate | the member map + `url` |
+| `update_project_member` | write | `project_id`, `email`, `role` (required) | manage gate | the member map + `url` |
+| `remove_project_member` | write | `project_id`, `email` | manage gate | `%{removed: true, project_id, user_id, email}` |
+
+Rules and error text (all rendered as tool errors, no state change):
+- email is not a member of the caller's org → `"no organization member with that email"` — same text whether or not the address exists elsewhere (no cross-org oracle). No invites through MCP.
+- `add` when already a collaborator → `"already a project member; use update_project_member to change the role"`.
+- `update`/`remove` when not a collaborator → `"not a project member"`.
+- `update`/`remove` targeting the caller's own row → `"you cannot change your own project access"` (mirrors `Portfolio.can_change_role?/3` and `can_remove_collaborator?/4`). Adding yourself is allowed (org admin joining a project).
+- `{:error, :last_owner}` → `"cannot remove or demote the last project owner"`.
+- New atoms are rendered centrally in `Write.render/1` (`:last_owner`, `:member_not_found`, `:not_a_project_member`, `:already_a_project_member`, `:self_change`).
+- `url` = `Serializers.project_url(org_id, project_id) <> "/collaborators"`.
+
+### E4 — gate
+- Context tests: last-owner on demote and on remove (blocked), allowed when a second owner exists, allowed for non-owner rows on a zero-owner project; `get_member_by_email` (hit, case-insensitive hit, other-org user → nil).
+- Web tests: existing last-owner tests stay green; new test for the demote flash.
+- MCP tests (`test/estimate_web/mcp/tools/project_members_test.exs`, `write_project_members_test.exs`): each tool's happy path; viewer/editor/non-collaborator denied; foreign-org project → not found for every tool; foreign-org email refused; self-change refused; last owner refused; writes disabled and read-only scope refused; every denial asserts the collaborator rows are unchanged.
+- Catalog tests updated: `tools/list` = 29 tools; write catalog lists the 3 new write tools.
+- README "MCP access" section gains one line on project access tools.
+
+---
+
 ## Non-goals
 - No changes to `Calculator`, RLS policies, migrations, CSP, or JS.
 - No decomposition of the other 400–500-line LiveViews (`project_live/index`, `settings_live/currencies`, `roles_live/index`, `account_settings`) — candidates for a later batch.
-- No new MCP tools or response-shape changes.
+- 4D adds no MCP tools and changes no response shapes. (4E is the one deliberate exception: five new tools; existing tools' responses unchanged.)
+- No invites or org-membership changes through MCP; no audit-log table.
 
 ## Risks & mitigations
 - **`insert_each` in Multi steps** — the callback runs on the same connection; no new transaction. Reviewer checks every adopted site still returns the shape its Multi/`with` expects.
