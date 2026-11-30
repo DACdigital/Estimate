@@ -112,19 +112,18 @@ defmodule EstimateWeb.MCP.ReadTest do
   end
 
   describe "list/2" do
-    test "renders the map and sets the RLS context before calling fun", %{frame: frame, org: org} do
+    test "renders the map; fun receives the claims", %{frame: frame, org: org} do
       assert {:reply, resp, ^frame} =
-               Read.list(frame, fn claims -> %{items: [], org: claims.org_id, ctx: Estimate.Repo.get_org_id()} end)
+               Read.list(frame, fn claims -> %{items: [], org: claims.org_id} end)
 
       refute resp.isError
-      assert json_content(resp) == %{"items" => [], "org" => org.id, "ctx" => org.id}
+      assert json_content(resp) == %{"items" => [], "org" => org.id}
     end
   end
 end
 ```
 
-If `Estimate.Repo.get_org_id/0` does not exist under that name, use the Repo's actual reader for the org id that `Repo.put_org_id/1` stores (see `lib/estimate/repo.ex`); if there is none, drop the `ctx` key from that test.
-`resp.isError` is the field Anubis's `Response` struct uses; confirm against an existing tool test (`test/estimate_web/mcp/tools/customers_test.exs`) and use the same assertion style it uses.
+`resp.isError` and `%Response{isError: true}` are the assertion style of the existing tool tests (`test/estimate_web/mcp/tools/write_estimations_test.exs`).
 
 - [ ] **Step 2: Run** `mix test test/estimate_web/mcp/read_test.exs` — expect failure: `EstimateWeb.MCP.Read` undefined.
 
@@ -208,14 +207,20 @@ test "a malformed id raises Ecto.Query.CastError (callers rescue it)" do
   assert_raise Ecto.Query.CastError, fn -> Portfolio.project_in_org?("not-a-uuid", org.id) end
 end
 
-test "under the app role, RLS hides the project from a member who is not a collaborator" do
-  # same setup idiom as owner_lock_rls_test.exs: Repo.assume_app_role() + Repo.put_org_id/put_user_id
-  # member (org role "member", no collaborator row) → refute project_in_org?
-  # after Portfolio.add_collaborator(project.id, member.id, "viewer") (run as owner context) → assert project_in_org?
+test "under the app role, RLS hides the project from an org member who is not a collaborator" do
+  # member = user_fixture() + membership_fixture(member, org); no collaborator row
+  assume_request_context(org, member)
+  refute Portfolio.project_in_org?(project.id, org.id)
+end
+
+test "under the app role, a viewer collaborator sees the project" do
+  # {:ok, _} = Portfolio.add_collaborator(project.id, member.id, "viewer") BEFORE assume_request_context
+  assume_request_context(org, member)
+  assert Portfolio.project_in_org?(project.id, org.id)
 end
 ```
 
-Write the third test's body in full following `owner_lock_rls_test.exs`; it must fail if the function skipped `Repo.ensure_org_context/1`-style scoping (i.e. it must observe `false` for the non-collaborator).
+`assume_request_context/2` is the private helper of `test/estimate/portfolio/owner_lock_rls_test.exs` (`Repo.assume_app_role()` + `Repo.put_org_id/1` + `Repo.put_user_id/1`); copy it into this file. Fixtures: `user_with_organization_fixture/0`, `user_fixture/0`, `membership_fixture/2`, `project_fixture(nil, owner)` — as in that file.
 
 Additions to `test/estimate_web/mcp/authz_test.exs` (reuse its existing setup and fixtures; build estimation / epic / task / role the way its `project_id_for` test at "resolves estimation/epic/task/role to project" does):
 
