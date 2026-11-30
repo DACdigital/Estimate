@@ -23,7 +23,7 @@ defmodule Estimate.Search do
 
   Returns list of results with type, id, title, subtitle, path_ids, and rank.
   """
-  def search(%{org_id: org_id, user_id: user_id, role: role}, query, opts \\ [])
+  def search(%{org_id: org_id, user_id: user_id} = scope, query, opts \\ [])
       when is_binary(org_id) and is_binary(user_id) do
     Repo.ensure_org_context(fn ->
       query = query |> String.trim() |> String.slice(0, @max_query_length)
@@ -34,42 +34,46 @@ defmodule Estimate.Search do
         limit = Keyword.get(opts, :limit, @default_limit)
         types = Keyword.get(opts, :types, nil)
 
-        # Prepare query for prefix matching: "impl" -> "impl:*"
-        ts_query = prepare_ts_query(query)
-
-        base_query =
-          from(s in SearchIndex,
-            where: s.organization_id == ^org_id,
-            select: %{
-              type: s.searchable_type,
-              id: s.searchable_id,
-              title: s.title,
-              subtitle: s.subtitle,
-              path_ids: s.path_ids,
-              # Combined ranking: ts_rank for relevance + similarity for typo tolerance
-              rank:
-                fragment(
-                  "ts_rank(search_vector, to_tsquery('english', ?)) + similarity(content, ?) AS rank",
-                  ^ts_query,
-                  ^query
-                )
-            },
-            where:
-              fragment(
-                "search_vector @@ to_tsquery('english', ?) OR similarity(content, ?) > 0.1",
-                ^ts_query,
-                ^query
-              ),
-            order_by: [desc: fragment("rank")],
-            limit: ^limit
-          )
-
-        base_query
-        |> scope_to_project_access(user_id, role)
-        |> maybe_filter_types(types)
-        |> Repo.all()
+        case prepare_ts_query(query) do
+          nil -> []
+          ts_query -> run_search(scope, query, ts_query, limit, types)
+        end
       end
     end)
+  end
+
+  defp run_search(%{org_id: org_id, user_id: user_id, role: role}, query, ts_query, limit, types) do
+    base_query =
+      from(s in SearchIndex,
+        where: s.organization_id == ^org_id,
+        select: %{
+          type: s.searchable_type,
+          id: s.searchable_id,
+          title: s.title,
+          subtitle: s.subtitle,
+          path_ids: s.path_ids,
+          # Combined ranking: ts_rank for relevance + similarity for typo tolerance
+          rank:
+            fragment(
+              "ts_rank(search_vector, to_tsquery('english', ?)) + similarity(content, ?) AS rank",
+              ^ts_query,
+              ^query
+            )
+        },
+        where:
+          fragment(
+            "search_vector @@ to_tsquery('english', ?) OR similarity(content, ?) > 0.1",
+            ^ts_query,
+            ^query
+          ),
+        order_by: [desc: fragment("rank")],
+        limit: ^limit
+      )
+
+    base_query
+    |> scope_to_project_access(user_id, role)
+    |> maybe_filter_types(types)
+    |> Repo.all()
   end
 
   defp scope_to_project_access(query, user_id, role) do
@@ -90,14 +94,17 @@ defmodule Estimate.Search do
     from(s in query, where: s.searchable_type in ^types)
   end
 
+  # Prefix-matching tsquery from the words of the query ("impl" -> "impl:*"), or nil
+  # when no word is left. Only letters and digits of any script survive, so none of
+  # the tsquery operators (& | ! : ( ) < > ') can reach to_tsquery; whitespace only
+  # separates words.
   defp prepare_ts_query(query) do
     query
-    |> String.replace(~r/[^a-zA-Z0-9\s]/, "")
-    |> String.split(~r/\s+/, trim: true)
-    |> Enum.map_join(" & ", fn word -> "#{word}:*" end)
+    |> String.replace(~r/[^\p{L}\p{N}\s]/u, "")
+    |> String.split(~r/\s+/u, trim: true)
     |> case do
-      "" -> "empty"
-      result -> result
+      [] -> nil
+      words -> Enum.map_join(words, " & ", &"#{&1}:*")
     end
   end
 

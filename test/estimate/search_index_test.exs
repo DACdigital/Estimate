@@ -165,6 +165,9 @@ defmodule Estimate.SearchIndexTest do
     end
   end
 
+  defp project_hits(scope, query),
+    do: scope |> Search.search(query, types: ["project"]) |> Enum.map(& &1.id)
+
   describe "search/3" do
     setup %{org: org, owner: owner} do
       customer = customer_fixture(org, %{"name" => "Zymurgy Corp", "key" => "ZYM"})
@@ -232,10 +235,52 @@ defmodule Estimate.SearchIndexTest do
       assert Search.search(org_owner_scope(org), "") == []
     end
 
-    test "a punctuation-only query does not raise", %{org: org} do
-      # Known bug: such a query becomes the literal ts query "empty"; the fix adds the real assertion.
-      assert is_list(Search.search(org_owner_scope(org), "!!"))
-      assert is_list(Search.search(org_owner_scope(org), "--"))
+    test "a query without letters or digits finds nothing, not everything containing \"empty\"",
+         %{org: org} do
+      customer_fixture(org, %{"name" => "Empty Nest Holdings", "key" => "EMP"})
+      scope = org_owner_scope(org)
+
+      # the control: the word itself does find the entity
+      assert [%{title: "Empty Nest Holdings"}] =
+               Search.search(scope, "empty", types: ["customer"])
+
+      for query <- ["!!", "--", "...", "&|!", "   ", "()", "'' ''", "::*", "!!  ??"] do
+        assert Search.search(scope, query) == [], "query #{inspect(query)}"
+      end
+    end
+
+    test "tsquery operators in a query are neutralised and the words still search", %{org: org} do
+      scope = org_owner_scope(org)
+
+      assert [%{type: "customer"}] =
+               Search.search(scope, "foo & !zymurgy:*", types: ["customer"]) |> Enum.take(1)
+
+      assert [] = Search.search(scope, "foo & !bar:*", types: ["customer"])
+      assert [%{type: "customer"}] = Search.search(scope, "(zymurgy)", types: ["customer"])
+      assert [%{type: "customer"}] = Search.search(scope, "zy'mur<->gy|", types: ["customer"])
+    end
+
+    test "words in any script are searchable: a Polish name by its exact name and by a prefix",
+         %{org: org, owner: owner, customer: customer} do
+      project = project_fixture(customer, owner, %{"name" => "Zażółć gęślą jaźń"})
+      lodz = project_fixture(customer, owner, %{"name" => "Łódź Fabryczna"})
+      scope = org_owner_scope(org)
+
+      for query <- ["Zażółć gęślą jaźń", "zażółć", "Zażó", "gęślą", "jaź"] do
+        assert project.id in project_hits(scope, query), "query #{inspect(query)}"
+      end
+
+      for query <- ["Łódź Fabryczna", "łódź", "Łód", "fabry"] do
+        assert lodz.id in project_hits(scope, query), "query #{inspect(query)}"
+      end
+
+      refute lodz.id in project_hits(scope, "Zażółć")
+
+      # stripping every non-ASCII letter used to leave "d:*", which matches any word
+      # starting with d
+      decoy = project_fixture(customer, owner, %{"name" => "Dobrodzień Wschodni"})
+      refute decoy.id in project_hits(scope, "łódź")
+      refute decoy.id in project_hits(scope, "Zażółć")
     end
 
     test "tolerates a typo through trigram similarity", %{org: org} do
