@@ -131,6 +131,13 @@ defmodule EstimateWeb.FormatTest do
       assert Format.parse_decimal(-2.25) == Decimal.new("-2.25")
     end
 
+    test "a float is its shortest round-trip form, never the binary expansion" do
+      assert Format.parse_decimal(0.1) == Decimal.new("0.1")
+      assert Decimal.equal?(Format.parse_decimal(1.0e-7), Decimal.new("1e-7"))
+      assert Decimal.to_string(Format.parse_decimal(1.0e-7), :normal) == "0.0000001"
+      assert Format.parse_decimal(0.1) |> Decimal.to_string() == "0.1"
+    end
+
     test "an integer stays an integer" do
       assert Format.parse_decimal(2) == Decimal.new(2)
     end
