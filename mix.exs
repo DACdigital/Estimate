@@ -69,7 +69,6 @@ defmodule Estimate.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:argon2_elixir, "~> 4.0"},
-      {:number, "~> 1.0"},
       {:dotenvy, "~> 0.8"},
       {:assent, "~> 0.3"},
       {:nimble_totp, "~> 1.0"},

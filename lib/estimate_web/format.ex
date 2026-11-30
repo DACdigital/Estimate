@@ -15,15 +15,29 @@ defmodule EstimateWeb.Format do
     else
       symbol = if currency, do: currency.symbol, else: "$"
       position = if currency, do: currency.symbol_position, else: "prefix"
+      sign = if Decimal.negative?(decimal), do: "-", else: ""
+      amount = decimal |> Decimal.abs() |> Decimal.round(2) |> Decimal.to_string(:normal)
 
       case position do
-        "suffix" ->
-          Number.Currency.number_to_currency(decimal, unit: "", format: "%n") <> symbol
-
-        _ ->
-          Number.Currency.number_to_currency(decimal, unit: symbol)
+        "suffix" -> sign <> group_thousands(amount) <> symbol
+        _ -> sign <> symbol <> group_thousands(amount)
       end
     end
+  end
+
+  # "1234567.89" -> "1,234,567.89"
+  defp group_thousands(amount) do
+    [int | frac] = String.split(amount, ".")
+
+    grouped =
+      int
+      |> String.reverse()
+      |> String.graphemes()
+      |> Enum.chunk_every(3)
+      |> Enum.map_join(",", &Enum.join/1)
+      |> String.reverse()
+
+    Enum.join([grouped | frac], ".")
   end
 
   @doc "Formats an hourly rate like `$120/h`, honoring currency symbol position."

@@ -132,22 +132,7 @@ defmodule EstimateWeb.EstimatorLive.Helpers do
     end
   end
 
-  def format_cost(decimal, currency) do
-    if Decimal.compare(decimal, 0) == :eq do
-      "-"
-    else
-      symbol = if currency, do: currency.symbol, else: "$"
-      position = if currency, do: currency.symbol_position, else: "prefix"
-
-      case position do
-        "suffix" ->
-          Number.Currency.number_to_currency(decimal, unit: "", format: "%n") <> symbol
-
-        _ ->
-          Number.Currency.number_to_currency(decimal, unit: symbol)
-      end
-    end
-  end
+  defdelegate format_cost(decimal, currency), to: EstimateWeb.Format
 
   def format_rate(rate, nil), do: "$#{rate}/h"
 
