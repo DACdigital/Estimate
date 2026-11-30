@@ -12,6 +12,7 @@ defmodule Estimate.Search do
   @min_query_length 2
   @max_query_length 200
   @default_limit 8
+  @column_max 255
 
   @doc """
   Searches the indexed entities the caller may see in their organization.
@@ -26,7 +27,7 @@ defmodule Estimate.Search do
   def search(%{org_id: org_id, user_id: user_id} = scope, query, opts \\ [])
       when is_binary(org_id) and is_binary(user_id) do
     Repo.ensure_org_context(fn ->
-      query = query |> String.trim() |> String.slice(0, @max_query_length)
+      query = query |> clean_query() |> String.trim() |> String.slice(0, @max_query_length)
 
       if String.length(query) < @min_query_length do
         []
@@ -94,13 +95,26 @@ defmodule Estimate.Search do
     from(s in query, where: s.searchable_type in ^types)
   end
 
+  # Control characters (NUL is rejected by Postgres in text) become spaces, and the
+  # text is NFC-normalised so a decomposed query ("o" + combining acute) matches the
+  # precomposed name it stands for. Both halves of the search use the cleaned query.
+  defp clean_query(query) do
+    query = String.replace(query, ~r/[\x00-\x1F\x7F]/, " ")
+
+    case :unicode.characters_to_nfc_binary(query) do
+      normalised when is_binary(normalised) -> normalised
+      _invalid -> ""
+    end
+  end
+
   # Prefix-matching tsquery from the words of the query ("impl" -> "impl:*"), or nil
   # when no word is left. Only letters and digits of any script survive, so none of
-  # the tsquery operators (& | ! : ( ) < > ') can reach to_tsquery; whitespace only
-  # separates words.
+  # the tsquery operators (& | ! : ( ) < > ') can reach to_tsquery; punctuation acts
+  # as a word separator ("foo/bar" searches foo and bar). Combining marks are kept so
+  # a letter with a mark that has no precomposed form stays one word.
   defp prepare_ts_query(query) do
     query
-    |> String.replace(~r/[^\p{L}\p{N}\s]/u, "")
+    |> String.replace(~r/[^\p{L}\p{N}\p{M}\s]/u, " ")
     |> String.split(~r/\s+/u, trim: true)
     |> case do
       [] -> nil
@@ -265,6 +279,9 @@ defmodule Estimate.Search do
   # customer) can write its row. A caller who cannot raises a Postgres
   # insufficient_privilege error.
   defp upsert_index(attrs) do
+    attrs = Map.update!(attrs, :title, &fit_column/1)
+    attrs = Map.update(attrs, :subtitle, nil, &fit_column/1)
+
     %SearchIndex{}
     |> SearchIndex.changeset(attrs)
     |> Repo.insert(
@@ -272,6 +289,11 @@ defmodule Estimate.Search do
       conflict_target: [:searchable_type, :searchable_id]
     )
   end
+
+  # title and subtitle are varchar(255); an estimation's subtitle joins two names of
+  # up to 200 characters each, so cut (by grapheme) instead of failing the index write.
+  defp fit_column(nil), do: nil
+  defp fit_column(text), do: String.slice(text, 0, @column_max)
 
   ## Bulk reindex
 

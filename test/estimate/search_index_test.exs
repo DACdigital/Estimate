@@ -307,6 +307,89 @@ defmodule Estimate.SearchIndexTest do
       refute decoy.id in project_hits(scope, "Zażółć")
     end
 
+    test "control characters in a query do not raise; the remaining words are searched",
+         %{org: org} do
+      scope = org_owner_scope(org)
+
+      for query <- [
+            "Zymurgy\0Corp",
+            "Zymurgy\0",
+            "\0Zymurgy",
+            "Zymurgy\x01\x1f Corp",
+            "Zymurgy\tCorp",
+            "Zymurgy\nCorp"
+          ] do
+        assert [%{type: "customer"}] = Search.search(scope, query, types: ["customer"]),
+               "query #{inspect(query)}"
+      end
+
+      assert Search.search(scope, "\0\0\0") == []
+    end
+
+    test "a stop-word-only query does not raise", %{org: org} do
+      assert is_list(Search.search(org_owner_scope(org), "the"))
+      assert is_list(Search.search(org_owner_scope(org), "the and of"))
+    end
+
+    test "punctuation separates words instead of gluing them together",
+         %{org: org, owner: owner, customer: customer} do
+      project = project_fixture(customer, owner, %{"name" => "Foxtrot Quebec lanes"})
+      scope = org_owner_scope(org)
+
+      for query <- ["foxtrot/quebec", "foxtrot,quebec", "foxtrot_quebec", "(foxtrot)-(quebec)"] do
+        assert project.id in project_hits(scope, query), "query #{inspect(query)}"
+      end
+    end
+
+    test "decomposed (NFD) text finds the precomposed (NFC) name", %{
+      org: org,
+      owner: owner,
+      customer: customer
+    } do
+      project = project_fixture(customer, owner, %{"name" => "Zażółć gęślą jaźń"})
+      scope = org_owner_scope(org)
+      nfd = :unicode.characters_to_nfd_binary("zażółć")
+      refute nfd == "zażółć"
+
+      for query <- [
+            nfd,
+            :unicode.characters_to_nfd_binary("Zażółć gęślą jaźń"),
+            String.slice(nfd, 0, 4)
+          ] do
+        assert project.id in project_hits(scope, query), "query #{inspect(query)}"
+      end
+    end
+
+    test "long customer and project names still index the estimation, subtitle cut to the column",
+         %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "C" <> String.duplicate("c", 199)})
+      project = project_fixture(customer, owner, %{"name" => "P" <> String.duplicate("p", 199)})
+      estimation = estimation_fixture(project, %{name: "Longnamed plan"})
+
+      row = Repo.get_by!(SearchIndex, searchable_type: "estimation", searchable_id: estimation.id)
+      assert String.length(row.subtitle) == 255
+      assert String.starts_with?(row.subtitle, "Ccc")
+
+      assert estimation.id in Enum.map(Search.search(org_owner_scope(org), "Longnamed"), & &1.id)
+    end
+
+    test "an over-long title is cut to the column, not an exception", %{org: org, owner: owner} do
+      customer = customer_fixture(org, %{"name" => "Titlecutter"})
+      project = project_fixture(customer, owner, %{"name" => "Plain"})
+      estimation = estimation_fixture(project, %{name: "Plan"})
+
+      # stored names are capped at 200, so index with an over-long name directly
+      assert {:ok, _} =
+               Search.index_estimation(%{
+                 Repo.get!(Estimation, estimation.id)
+                 | name: String.duplicate("t", 300),
+                   project: Repo.preload(project, :customer)
+               })
+
+      row = Repo.get_by!(SearchIndex, searchable_type: "estimation", searchable_id: estimation.id)
+      assert String.length(row.title) == 255
+    end
+
     test "tolerates a typo through trigram similarity", %{org: org} do
       assert [%{type: "customer"}] =
                Search.search(org_owner_scope(org), "Zymurgi Corp", types: ["customer"])
