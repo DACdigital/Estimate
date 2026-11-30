@@ -74,7 +74,7 @@ defmodule EstimateWeb.Format do
     Decimal.Error -> Decimal.to_string(decimal, :scientific)
   end
 
-  @doc "Hours with a unit suffix: zero → \"0h\", otherwise `\"<1dp>h\"`."
+  @doc ~s(Hours with a unit suffix: zero → "0h", otherwise `"<1dp>h"`.)
   def format_hours_with_unit(decimal) do
     if Decimal.compare(decimal, 0) == :eq do
       "0h"

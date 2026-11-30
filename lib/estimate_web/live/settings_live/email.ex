@@ -138,12 +138,7 @@ defmodule EstimateWeb.SettingsLive.Email do
   def mount(_params, _session, socket) do
     org = socket.assigns.current_organization
 
-    unless admin?(socket.assigns.current_membership) do
-      {:ok,
-       socket
-       |> put_flash(:error, "Not authorized")
-       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
-    else
+    if admin?(socket.assigns.current_membership) do
       email_changeset = Organization.smtp_settings_changeset(org, %{})
 
       {:ok,
@@ -154,6 +149,11 @@ defmodule EstimateWeb.SettingsLive.Email do
        |> assign(:email_form, to_form(email_changeset, as: :email))
        |> assign(:smtp_configured, Organizations.smtp_configured?(org))
        |> assign(:smtp_password_masked, Organizations.mask_smtp_password(org))}
+    else
+      {:ok,
+       socket
+       |> put_flash(:error, "Not authorized")
+       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
     end
   end
 

@@ -178,12 +178,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
     user_id = socket.assigns.current_user.id
     collaborator = Portfolio.get_collaborator(project_id, user_id)
 
-    unless admin?(socket.assigns.current_membership) or collaborator do
-      {:ok,
-       socket
-       |> Phoenix.LiveView.put_flash(:error, "You don't have access to this project.")
-       |> Phoenix.LiveView.redirect(to: ~p"/org/#{org_id}/projects")}
-    else
+    if admin?(socket.assigns.current_membership) or collaborator do
       project = Portfolio.get_project!(project_id, org_id)
       estimation = EstimationEngine.get_estimation!(id, org_id)
 
@@ -227,6 +222,11 @@ defmodule EstimateWeb.EstimatorLive.Index do
        )
        |> assign(:ai_loading, nil)
        |> Grid.init()}
+    else
+      {:ok,
+       socket
+       |> Phoenix.LiveView.put_flash(:error, "You don't have access to this project.")
+       |> Phoenix.LiveView.redirect(to: ~p"/org/#{org_id}/projects")}
     end
   end
 

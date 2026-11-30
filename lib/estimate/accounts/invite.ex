@@ -59,8 +59,7 @@ defmodule Estimate.Accounts.Invite do
 
     :crypto.strong_rand_bytes(count)
     |> :binary.bin_to_list()
-    |> Enum.map(&<<Enum.at(alphabet, rem(&1, size))>>)
-    |> Enum.join()
+    |> Enum.map_join("", &<<Enum.at(alphabet, rem(&1, size))>>)
   end
 
   defp put_token(changeset) do

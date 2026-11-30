@@ -149,12 +149,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
   def mount(_params, _session, socket) do
     org = socket.assigns.current_organization
 
-    unless admin?(socket.assigns.current_membership) do
-      {:ok,
-       socket
-       |> put_flash(:error, "Not authorized")
-       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
-    else
+    if admin?(socket.assigns.current_membership) do
       ai_changeset = Organization.ai_settings_changeset(org, %{})
 
       {:ok,
@@ -169,6 +164,11 @@ defmodule EstimateWeb.SettingsLive.Ai do
        |> assign(:model_results, [])
        |> assign(:model_dropdown_open, false)
        |> maybe_fetch_balance(org)}
+    else
+      {:ok,
+       socket
+       |> put_flash(:error, "Not authorized")
+       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/settings")}
     end
   end
 

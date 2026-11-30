@@ -373,9 +373,7 @@ defmodule EstimateWeb.RolesLive.Index do
     require_admin(socket, fn ->
       %{"template-id" => template_id, "field" => field, "value" => value} = params
 
-      if field not in @overhead_fields do
-        {:noreply, socket}
-      else
+      if field in @overhead_fields do
         with {:ok, decimal} <- parse_percent(value),
              template <- Accounts.get_role_template!(template_id, socket.assigns.org_id),
              {:ok, _} <- Accounts.update_role_template(template, %{field => decimal}) do
@@ -384,6 +382,8 @@ defmodule EstimateWeb.RolesLive.Index do
           {:error, msg} when is_binary(msg) -> {:noreply, put_flash(socket, :error, msg)}
           {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update #{field}")}
         end
+      else
+        {:noreply, socket}
       end
     end)
   end

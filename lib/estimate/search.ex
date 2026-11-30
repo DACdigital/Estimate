@@ -73,8 +73,7 @@ defmodule Estimate.Search do
     query
     |> String.replace(~r/[^a-zA-Z0-9\s]/, "")
     |> String.split(~r/\s+/, trim: true)
-    |> Enum.map(fn word -> "#{word}:*" end)
-    |> Enum.join(" & ")
+    |> Enum.map_join(" & ", fn word -> "#{word}:*" end)
     |> case do
       "" -> "empty"
       result -> result

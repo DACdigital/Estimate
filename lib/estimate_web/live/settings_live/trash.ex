@@ -89,12 +89,7 @@ defmodule EstimateWeb.SettingsLive.Trash do
 
   @impl true
   def mount(_params, _session, socket) do
-    unless admin?(socket.assigns.current_membership) do
-      {:ok,
-       socket
-       |> put_flash(:error, "Not authorized")
-       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}")}
-    else
+    if admin?(socket.assigns.current_membership) do
       org_id = socket.assigns.org_id
       deleted = EstimationEngine.list_deleted_estimations_for_org(org_id, 50)
 
@@ -105,6 +100,11 @@ defmodule EstimateWeb.SettingsLive.Trash do
        |> assign(:settings_page, :trash)
        |> assign(:deleted_estimations, deleted)
        |> assign(:permanently_deleting, nil)}
+    else
+      {:ok,
+       socket
+       |> put_flash(:error, "Not authorized")
+       |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}")}
     end
   end
 

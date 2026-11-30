@@ -37,7 +37,7 @@ defmodule Estimate.EstimationEngine.JsonImport do
     end
   end
 
-  defp validate_epics(%{"epics" => epics}) when is_list(epics) and length(epics) > 0 do
+  defp validate_epics(%{"epics" => epics}) when is_list(epics) and epics != [] do
     epics
     |> Enum.with_index(1)
     |> Enum.reduce_while(:ok, fn {epic, idx}, :ok ->
@@ -53,7 +53,7 @@ defmodule Estimate.EstimationEngine.JsonImport do
   defp validate_epics(_), do: {:error, "Missing required field \"epics\""}
 
   defp validate_epic(%{"name" => name, "tasks" => tasks} = epic, idx)
-       when is_binary(name) and is_list(tasks) and length(tasks) > 0 do
+       when is_binary(name) and is_list(tasks) and tasks != [] do
     description = Map.get(epic, "description", "")
 
     cond do

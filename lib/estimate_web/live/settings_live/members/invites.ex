@@ -11,29 +11,13 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
       user = socket.assigns.current_user
       org_id = socket.assigns.org_id
 
-      if params["role"] not in Membership.assignable_roles() do
-        {:noreply, put_flash(socket, :error, "Invalid role")}
-      else
+      if params["role"] in Membership.assignable_roles() do
         case Organizations.create_invite(org_id, atomize_keys(params), user.id) do
           {:ok, invite} ->
             invites = Organizations.list_organization_invites(org_id)
             org = socket.assigns.current_organization
 
-            flash =
-              if Organizations.smtp_configured?(org) do
-                email =
-                  InviteEmail.invite_email(org, invite, user.name || user.email)
-
-                case Estimate.Mailer.deliver_with_org_smtp(email, org) do
-                  {:ok, _} ->
-                    {:info, "Invitation sent via email!"}
-
-                  {:error, _} ->
-                    {:warning, "Invite created but email failed — copy link to share"}
-                end
-              else
-                {:info, "Invite created — copy link to share"}
-              end
+            flash = invite_flash(org, invite, user)
 
             {:noreply,
              socket
@@ -44,15 +28,32 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
           {:error, _changeset} ->
             {:noreply, put_flash(socket, :error, "Could not create invitation")}
         end
+      else
+        {:noreply, put_flash(socket, :error, "Invalid role")}
       end
     end)
   end
 
+  defp invite_flash(org, invite, user) do
+    if Organizations.smtp_configured?(org) do
+      email =
+        InviteEmail.invite_email(org, invite, user.name || user.email)
+
+      case Estimate.Mailer.deliver_with_org_smtp(email, org) do
+        {:ok, _} ->
+          {:info, "Invitation sent via email!"}
+
+        {:error, _} ->
+          {:warning, "Invite created but email failed — copy link to share"}
+      end
+    else
+      {:info, "Invite created — copy link to share"}
+    end
+  end
+
   def generate_invite_code(socket, %{"role" => role}) do
     require_admin(socket, fn ->
-      if role not in Membership.assignable_roles() do
-        {:noreply, put_flash(socket, :error, "Invalid role")}
-      else
+      if role in Membership.assignable_roles() do
         user = socket.assigns.current_user
         org_id = socket.assigns.org_id
 
@@ -68,6 +69,8 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
           {:error, _changeset} ->
             {:noreply, put_flash(socket, :error, "Could not generate invite code")}
         end
+      else
+        {:noreply, put_flash(socket, :error, "Invalid role")}
       end
     end)
   end

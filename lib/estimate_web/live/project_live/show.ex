@@ -177,13 +177,13 @@ defmodule EstimateWeb.ProjectLive.Show do
     # Collaborator access check for non-admins
     current_collaborator = Portfolio.get_collaborator(id, user.id)
 
-    unless admin?(socket.assigns.current_membership) or current_collaborator do
+    if admin?(socket.assigns.current_membership) or current_collaborator do
+      mount_project(socket, id, org_id, current_collaborator)
+    else
       {:ok,
        socket
        |> Phoenix.LiveView.put_flash(:error, "You don't have access to this project.")
        |> Phoenix.LiveView.redirect(to: ~p"/org/#{org_id}/projects")}
-    else
-      mount_project(socket, id, org_id, current_collaborator)
     end
   end
 

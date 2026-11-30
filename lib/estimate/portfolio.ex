@@ -373,9 +373,10 @@ defmodule Estimate.Portfolio do
   end
 
   def can_remove_collaborator?(can_manage, current_user, _current_collaborator, collab) do
-    cond do
-      collab.user_id == current_user.id -> false
-      true -> can_manage
+    if collab.user_id == current_user.id do
+      false
+    else
+      can_manage
     end
   end
 

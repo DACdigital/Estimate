@@ -300,7 +300,9 @@ defmodule Estimate.Organizations do
   silently leaving the org with zero owners. That race surfaces as `{:error, :not_a_member}`.
   """
   def transfer_ownership(org_id, actor_user_id, target_user_id) do
-    with false <- actor_user_id == target_user_id do
+    if actor_user_id == target_user_id do
+      {:error, :same_user}
+    else
       actor = get_user_membership(actor_user_id, org_id)
       target = get_user_membership(target_user_id, org_id)
 
@@ -309,8 +311,6 @@ defmodule Estimate.Organizations do
         is_nil(target) -> {:error, :not_a_member}
         true -> do_transfer(org_id, actor, target)
       end
-    else
-      true -> {:error, :same_user}
     end
   end
 
