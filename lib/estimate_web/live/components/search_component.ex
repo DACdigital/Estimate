@@ -108,7 +108,7 @@ defmodule EstimateWeb.Components.SearchComponent do
   @impl true
   def handle_event("search", %{"value" => query}, socket) do
     results =
-      if String.length(query) >= 2 do
+      if String.length(query) >= 2 and access_current?(socket.assigns) do
         Search.search(search_scope(socket.assigns), query)
       else
         []
@@ -169,6 +169,22 @@ defmodule EstimateWeb.Components.SearchComponent do
 
   def handle_event("navigate_results", _, socket) do
     {:noreply, socket}
+  end
+
+  # Component events bypass the LiveView-level `EstimateWeb.LiveAccess` hooks, so
+  # a removed or re-roled member's open tab could still search. One query: the
+  # live role must equal the one this component was given. On a mismatch the
+  # parent LiveView (`self()` in a LiveComponent) is told, and its hook reloads
+  # the page; until then no results are shown.
+  defp access_current?(%{org_id: org_id, user_id: user_id, role: role}) do
+    case Estimate.Organizations.live_access(user_id, org_id) do
+      {^role, _} ->
+        true
+
+      _ ->
+        send(self(), {:access_changed, user_id})
+        false
+    end
   end
 
   # Same keys as the MCP claims map; the role decides whether Search filters by

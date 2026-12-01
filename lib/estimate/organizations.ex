@@ -4,6 +4,7 @@ defmodule Estimate.Organizations do
   """
 
   import Ecto.Query
+  alias Estimate.AccessEvents
   alias Estimate.MCP.OAuth
   alias Estimate.Repo
 
@@ -331,6 +332,7 @@ defmodule Estimate.Organizations do
           end
         end)
       end)
+      |> AccessEvents.broadcast_on_ok(&[&1.user_id])
     else
       {:error, :invalid_role}
     end
@@ -424,6 +426,9 @@ defmodule Estimate.Organizations do
       {:error, _op, changeset, _} ->
         {:error, changeset}
     end
+    |> AccessEvents.broadcast_on_ok(fn %{new_owner: new, previous_owner: previous} ->
+      [new.user_id, previous.user_id]
+    end)
   end
 
   defp verify_transfer_counts(%{new_owner: {n1, _}, previous_owner: {n2, _}}) do
@@ -475,6 +480,8 @@ defmodule Estimate.Organizations do
           end
       end
     end)
+    # After the OUTER transaction committed (remove_membership/3 ran nested in it).
+    |> AccessEvents.broadcast_on_ok(&[&1.user_id])
   end
 
   @doc "Number of owners in `org_id`."
@@ -493,8 +500,12 @@ defmodule Estimate.Organizations do
   `{:error, :target_is_owner}` is returned. An owner leaves through `leave_organization/2`.
   """
   def delete_membership(%Membership{} = membership, reassignments \\ %{})
-      when is_map(reassignments),
-      do: remove_membership(membership, reassignments, false)
+      when is_map(reassignments) do
+    membership
+    |> remove_membership(reassignments, false)
+    # the removed user, and every user who was made owner of a project
+    |> AccessEvents.broadcast_on_ok(&[&1.user_id | Map.values(reassignments)])
+  end
 
   # `allow_owner?`: only leave_organization/2 (which has already checked that
   # another owner remains) may remove an owner's row.

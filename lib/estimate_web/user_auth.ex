@@ -8,6 +8,7 @@ defmodule EstimateWeb.UserAuth do
   import Phoenix.Controller
 
   alias Estimate.Accounts
+  alias Estimate.Accounts.UserToken
 
   @max_age 60 * 60 * 24 * 60
   @remember_me_cookie "_estimate_web_user_remember_me"
@@ -77,7 +78,7 @@ defmodule EstimateWeb.UserAuth do
   defp put_token_in_session(conn, token) do
     conn
     |> put_session(:user_token, token)
-    |> put_session(:live_socket_id, "users_sessions:#{Base.url_encode64(token)}")
+    |> put_session(:live_socket_id, UserToken.live_socket_id(token))
   end
 
   def require_authenticated_user(conn, _opts) do

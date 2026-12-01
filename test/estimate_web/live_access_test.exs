@@ -3,8 +3,10 @@ defmodule EstimateWeb.LiveAccessTest do
   use EstimateWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Estimate.AccessHelpers
   import Estimate.AccountsFixtures
   import Estimate.CRMFixtures
+  import Estimate.EstimationEngineFixtures
   import Estimate.PortfolioFixtures
 
   alias Estimate.Accounts.Membership
@@ -86,7 +88,7 @@ defmodule EstimateWeb.LiveAccessTest do
       {:ok, request} = Organizations.create_join_request(requester.id, org.id)
 
       {:ok, view, _} = live(log_in_user(conn, admin), members_path(org))
-      {:ok, _} = Organizations.update_membership_role(admin_membership, "member")
+      set_role_silently(admin_membership, "member")
 
       render_click(view, "approve_request", %{"id" => request.id})
 
@@ -105,9 +107,9 @@ defmodule EstimateWeb.LiveAccessTest do
       %{user: member, membership: membership} = add_member(org, "member")
 
       {:ok, view, _} = live(log_in_user(conn, member), customers_path(org))
-      {:ok, _} = Organizations.delete_membership(membership)
+      remove_member_silently(membership)
 
-      render_hook(view, "validate", %{"customer" => %{"name" => "x"}})
+      render_hook(view, "save", %{"customer" => %{"name" => "x"}})
 
       {path, flash} = assert_redirect(view)
       assert path == customers_path(org)
@@ -125,7 +127,7 @@ defmodule EstimateWeb.LiveAccessTest do
 
       {:ok, view, _} = live(log_in_user(conn, member), members_path(org))
       refute has_element?(view, ~s(form[phx-submit="send_invite"]))
-      {:ok, _} = Organizations.update_membership_role(membership, "admin")
+      set_role_silently(membership, "admin")
 
       render_click(view, "switch_tab", %{"tab" => "invites"})
 
@@ -144,11 +146,12 @@ defmodule EstimateWeb.LiveAccessTest do
       %{user: admin, membership: membership} = add_member(org, "admin")
 
       {:ok, view, _} = live(log_in_user(conn, admin), customers_path(org))
-      {:ok, _} = Organizations.update_membership_role(membership, "member")
+      set_role_silently(membership, "member")
 
       render_patch(view, ~p"/org/#{org.id}/customers/new")
 
-      {_path, flash} = assert_redirect(view)
+      {path, flash} = assert_redirect(view)
+      assert path == ~p"/org/#{org.id}/customers/new"
       assert flash["info"] == @reload_flash
     end
 
@@ -157,9 +160,9 @@ defmodule EstimateWeb.LiveAccessTest do
       path = customers_path(org) <> "?watchtower=missing_description"
 
       {:ok, view, _} = live(log_in_user(conn, member), path)
-      {:ok, _} = Organizations.update_membership_role(membership, "admin")
+      set_role_silently(membership, "admin")
 
-      render_hook(view, "validate", %{"customer" => %{}})
+      render_hook(view, "save", %{"customer" => %{}})
 
       {to, _flash} = assert_redirect(view)
       assert to == path
@@ -200,6 +203,128 @@ defmodule EstimateWeb.LiveAccessTest do
 
       refute_redirected(view)
       assert :sys.get_state(view.pid).socket.assigns.current_tab == :members
+    end
+  end
+
+  describe "pushed access changes (no client event)" do
+    setup :setup_org
+
+    defp open_estimator(conn, user, org, owner) do
+      project = project_fixture(nil, owner)
+      est = estimation_fixture(project)
+      path = ~p"/org/#{org.id}/projects/#{project.id}/estimations/#{est.id}/estimator"
+      {:ok, view, _} = live(log_in_user(conn, user), path)
+      {view, path, est}
+    end
+
+    test "removed member's open estimator tab redirects without any event", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{user: admin, membership: membership} = add_member(org, "admin")
+      {view, path, _} = open_estimator(conn, admin, org, owner)
+
+      {:ok, _} = Organizations.delete_membership(membership)
+
+      {to, flash} = assert_redirect(view)
+      assert to == path
+      assert flash["info"] == @reload_flash
+    end
+
+    test "demoted admin's open tab reloads without any event", %{conn: conn, org: org} do
+      %{user: admin, membership: membership} = add_member(org, "admin")
+      {:ok, view, _} = live(log_in_user(conn, admin), members_path(org))
+
+      {:ok, _} = Organizations.update_membership_role(membership, "member")
+
+      {to, flash} = assert_redirect(view)
+      assert to == members_path(org)
+      assert flash["info"] == @reload_flash
+    end
+
+    test "a change for an unchanged user does not redirect", %{conn: conn, org: org, owner: owner} do
+      {:ok, view, _} = live(log_in_user(conn, owner), members_path(org))
+
+      send(view.pid, {:access_changed, owner.id})
+      render(view)
+
+      refute_redirected(view)
+      assert has_element?(view, ~s(form[phx-submit="send_invite"]))
+    end
+
+    test "an unrelated message still reaches the LiveView", %{conn: conn, org: org, owner: owner} do
+      {view, _path, est} = open_estimator(conn, owner, org, owner)
+
+      refute render(view) =~ "Gamma"
+
+      {:ok, _} =
+        Estimate.EstimationEngine.create_epic(%{"name" => "Gamma", "estimation_id" => est.id})
+
+      assert render(view) =~ "Gamma"
+      refute_redirected(view)
+    end
+  end
+
+  describe "search box (LiveComponent events bypass the LiveView hooks)" do
+    setup :setup_org
+
+    @search_input "#global-search-input"
+
+    defp type_in_search(view, query),
+      do: view |> element(@search_input) |> render_keyup(%{"value" => query})
+
+    test "a removed member's open tab shows no results and reloads", %{
+      conn: conn,
+      org: org
+    } do
+      customer_fixture(org, %{"key" => "GRY", "name" => "Gryphonia"})
+      %{user: admin, membership: membership} = add_member(org, "admin")
+      {:ok, view, _} = live(log_in_user(conn, admin), customers_path(org))
+      remove_member_silently(membership)
+
+      html = type_in_search(view, "gryph")
+
+      # the reply of the search event itself carries no results; the page then reloads
+      refute html =~ "global-search-result-0"
+      {_to, flash} = assert_redirect(view)
+      assert flash["info"] == @reload_flash
+    end
+
+    test "an unchanged member still gets results", %{conn: conn, org: org} do
+      customer_fixture(org, %{"key" => "GRY", "name" => "Gryphonia"})
+      %{user: admin} = add_member(org, "admin")
+      {:ok, view, _} = live(log_in_user(conn, admin), customers_path(org))
+
+      type_in_search(view, "gryph")
+
+      assert has_element?(view, "#global-search-result-0", "Gryphonia")
+      refute_redirected(view)
+    end
+
+    test "the access check adds exactly one membership query to a search", %{
+      conn: conn,
+      org: org
+    } do
+      customer_fixture(org, %{"key" => "GRY", "name" => "Gryphonia"})
+      %{user: admin} = add_member(org, "admin")
+      {:ok, view, _} = live(log_in_user(conn, admin), customers_path(org))
+
+      test_pid = self()
+      handler_id = {__MODULE__, make_ref()}
+
+      :telemetry.attach(
+        handler_id,
+        [:estimate, :repo, :query],
+        fn _event, _measurements, %{query: sql}, _config -> send(test_pid, {:sql, sql}) end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      type_in_search(view, "gryph")
+
+      assert [_one] = Enum.filter(drain_sql([]), &(&1 =~ ~s(FROM "memberships")))
     end
   end
 

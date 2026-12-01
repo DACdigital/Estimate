@@ -11,30 +11,46 @@ defmodule EstimateWeb.LiveAccess do
   socket navigates to the current path (with query string): the fresh mount
   decides what the user may now see.
 
+  On a refused live patch the reload target is the PATCH target (the path the
+  user was moving to), not the page they were on. A halted event sends no reply
+  to the client.
+
+  Pushed changes: when connected, the LiveView also subscribes to
+  `Estimate.AccessEvents` for the user. `{:access_changed, _}` runs the same
+  comparison, so a role, membership or collaborator change reaches an open tab
+  without any client event; a spurious message is harmless (equal snapshot, no
+  reload). Every other message passes through to the LiveView's own
+  `handle_info/2`. Delivery is best effort; the per-event check is the guarantee.
+
   Attached from `EstimateWeb.OrgAuth`. A page that keeps a project-role flag
   calls `track_project/3` with the collaborator it read.
 
   Cost: one indexed query per event (`Organizations.live_access/3`).
 
   Stateful LiveComponents (`phx-target={@myself}`) bypass LiveView-level
-  hooks; see the notes in the batch 6 spec (A1) for the audit of those.
+  hooks; see the notes in the batch 6 spec (A1) for the audit of those. The
+  search box checks the live role itself and sends `{:access_changed, user_id}`
+  to its LiveView on a mismatch.
   """
 
   import Phoenix.LiveView
 
-  alias Estimate.Organizations
+  alias Estimate.{AccessEvents, Organizations}
 
   @flash "Your access has changed — the page was reloaded."
 
   @doc "Takes the mount-time snapshot from `current_membership` and attaches the hooks."
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def attach(socket) do
+    if connected?(socket), do: AccessEvents.subscribe(socket.assigns.current_user.id)
+
     socket
     |> put_private(:live_access, {socket.assigns.current_membership.role, nil})
     |> put_private(:live_access_project_id, nil)
     |> put_private(:live_access_fresh, true)
     |> attach_hook(:live_access_event, :handle_event, &on_event/3)
     |> attach_hook(:live_access_params, :handle_params, &on_params/3)
+    |> attach_hook(:live_access_info, :handle_info, &on_info/2)
   end
 
   @doc """
@@ -60,6 +76,17 @@ defmodule EstimateWeb.LiveAccess do
   def refresh(socket), do: put_private(socket, :live_access, read_live(socket))
 
   defp on_event(_event, _params, socket), do: verify(socket)
+
+  # Only the access message is ours (and never reaches the LiveView's own
+  # handle_info); anything else, e.g. the estimator sync messages, passes on.
+  defp on_info({:access_changed, _user_id}, socket) do
+    case verify(socket) do
+      {:cont, socket} -> {:halt, socket}
+      halted -> halted
+    end
+  end
+
+  defp on_info(_message, socket), do: {:cont, socket}
 
   # The first call follows a (dead or connected) mount, when the snapshot is
   # fresh: remember the path, skip the query.

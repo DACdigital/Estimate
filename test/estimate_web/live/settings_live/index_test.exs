@@ -271,8 +271,9 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
       {:ok, lv, _} = live(member_conn, settings_path(org))
       render_click(lv, "confirm_leave", %{})
 
-      # an admin removes them while the page is open
-      {:ok, _} = Organizations.delete_membership(membership)
+      # an admin removes them while the page is open (the push is lost: the
+      # per-event check is what is under test)
+      Estimate.AccessHelpers.remove_member_silently(membership)
 
       render_click(lv, "leave_organization", %{})
 

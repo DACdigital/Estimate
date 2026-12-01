@@ -93,6 +93,13 @@ defmodule Estimate.Accounts.UserToken do
     from __MODULE__, where: [token: ^token, context: ^context]
   end
 
+  @doc """
+  The socket id (PubSub topic) the LiveView sockets of the session with this raw
+  token listen on; a "disconnect" broadcast on it closes them.
+  """
+  def live_socket_id(token) when is_binary(token),
+    do: "users_sessions:" <> Base.url_encode64(token)
+
   def by_user_and_contexts_query(user, :all) do
     from t in __MODULE__, where: t.user_id == ^user.id
   end

@@ -3,6 +3,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
   use EstimateWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Estimate.AccessHelpers
   import Estimate.AccountsFixtures
   import Estimate.PortfolioFixtures
   import Estimate.EstimationEngineFixtures
@@ -53,7 +54,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       %{user: editor, collab: collab} = collaborator(ctx, "editor")
       {:ok, lv, _} = mount_estimator(ctx, editor)
 
-      {:ok, _} = Portfolio.update_collaborator_role(collab, "viewer")
+      set_collaborator_role_silently(collab, "viewer")
       save(lv, ctx, "7")
 
       assert hours_for(refetch(ctx.est, ctx.org), ctx.task1.id, ctx.role.id) == nil
@@ -107,6 +108,31 @@ defmodule EstimateWeb.LiveAccessProjectTest do
     end
   end
 
+  describe "pushed collaborator changes" do
+    setup :setup_estimator
+
+    test "a role change reaches the open estimator tab without any event", ctx do
+      %{user: editor, collab: collab} = collaborator(ctx, "editor")
+      {:ok, lv, _} = mount_estimator(ctx, editor)
+
+      {:ok, _} = Portfolio.update_collaborator_role(collab, "viewer")
+
+      {path, flash} = assert_redirect(lv)
+      assert path == estimator_path(ctx.org, ctx.project, ctx.est)
+      assert flash["info"] == @reload_flash
+    end
+
+    test "removal from the project reaches the open tab without any event", ctx do
+      %{user: editor, collab: collab} = collaborator(ctx, "editor")
+      {:ok, lv, _} = mount_estimator(ctx, editor)
+
+      {:ok, _} = Portfolio.remove_collaborator(collab)
+
+      {_path, flash} = assert_redirect(lv)
+      assert flash["info"] == @reload_flash
+    end
+  end
+
   describe "project page" do
     setup do
       %{user: owner, organization: org} = user_with_organization_fixture()
@@ -119,7 +145,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       %{user: user, collab: collab} = collaborator(ctx, "viewer")
       {:ok, lv, _} = live(log_in_user(build_conn(), user), project_path(ctx.org, ctx.project))
 
-      {:ok, _} = Portfolio.remove_collaborator(collab)
+      remove_collaborator_silently(collab)
       render_hook(lv, "validate", %{"project" => %{"name" => "x"}})
 
       {path, flash} = assert_redirect(lv)
@@ -139,7 +165,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       {:ok, lv, _} = live(log_in_user(build_conn(), user), project_path(ctx.org, ctx.project))
       refute has_element?(lv, ~s([phx-click="confirm_delete_project"]))
 
-      {:ok, _} = Portfolio.update_collaborator_role(collab, "owner")
+      set_collaborator_role_silently(collab, "owner")
       render_hook(lv, "validate", %{"project" => %{"name" => "x"}})
 
       {path, _flash} = assert_redirect(lv)
@@ -186,7 +212,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       {:ok, lv, _} = live(log_in_user(build_conn(), ctx.viewer), base <> "/estimations")
 
       collab = Portfolio.get_collaborator(ctx.project.id, ctx.viewer.id)
-      {:ok, _} = Portfolio.update_collaborator_role(collab, "editor")
+      set_collaborator_role_silently(collab, "editor")
 
       render_click(lv, "open_estimation_modal", %{})
       {path, flash} = assert_redirect(lv)

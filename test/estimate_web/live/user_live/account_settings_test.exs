@@ -137,6 +137,34 @@ defmodule EstimateWeb.UserLive.AccountSettingsTest do
       assert User.valid_password?(updated, "brand_new_password!")
       refute User.valid_password?(updated, valid_user_password())
     end
+
+    test "the acting tab keeps its redirect and flash; its own and the other session get a disconnect",
+         %{conn: conn, user: user} do
+      acting = Plug.Conn.get_session(conn, :user_token)
+      other = Accounts.generate_user_session_token(user)
+      acting_topic = Accounts.UserToken.live_socket_id(acting)
+      other_topic = Accounts.UserToken.live_socket_id(other)
+      EstimateWeb.Endpoint.subscribe(acting_topic)
+      EstimateWeb.Endpoint.subscribe(other_topic)
+
+      {:ok, lv, _} = live(conn, ~p"/account")
+
+      lv
+      |> password_form(%{
+        current_password: valid_user_password(),
+        password: "brand_new_password!",
+        password_confirmation: "brand_new_password!"
+      })
+      |> render_submit()
+
+      flash = assert_redirect(lv, ~p"/users/log_in")
+      assert flash["info"] == "Password updated — please sign in again"
+
+      # sent by a helper once the acting LiveView has exited, i.e. after its reply
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^acting_topic, event: "disconnect"}
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^other_topic, event: "disconnect"}
+      assert Accounts.get_user_by_session_token(acting) == nil
+    end
   end
 
   describe "password (Google account without a password)" do

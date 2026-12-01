@@ -289,10 +289,10 @@ defmodule Estimate.Accounts do
 
   ## Settings — Password (OAuth users, no current-password check)
 
-  def set_user_password(user, attrs) do
+  def set_user_password(user, attrs, opts \\ []) do
     user
     |> User.password_changeset(attrs)
-    |> update_password_and_delete_tokens(user)
+    |> update_password_and_delete_tokens(user, opts)
   end
 
   ## Settings — Email
@@ -312,26 +312,67 @@ defmodule Estimate.Accounts do
     User.password_changeset(user, attrs, hash_password: false)
   end
 
-  def update_user_password(user, password, attrs) do
+  @doc """
+  Changes the password after checking the current one, deletes every token of
+  the user and closes the LiveViews of every deleted session.
+
+  Option `:except_session` is the raw token of the session a LiveView is acting
+  from: its "disconnect" is NOT sent here, the caller sends it with
+  `disconnect_session/1` after its reply went out.
+  """
+  def update_user_password(user, password, attrs, opts \\ []) do
     user
     |> User.password_changeset(attrs)
     |> User.validate_current_password(password)
-    |> update_password_and_delete_tokens(user)
+    |> update_password_and_delete_tokens(user, opts)
   end
 
-  defp update_password_and_delete_tokens(changeset, user) do
+  defp update_password_and_delete_tokens(changeset, user, opts \\ []) do
     Ecto.Multi.new()
     |> Ecto.Multi.update(:user, changeset)
-    |> Ecto.Multi.delete_all(:tokens, UserToken.by_user_and_contexts_query(user, :all))
+    |> Ecto.Multi.delete_all(
+      :tokens,
+      from(t in UserToken.by_user_and_contexts_query(user, :all), select: {t.context, t.token})
+    )
     |> Repo.transaction()
     |> case do
-      {:ok, %{user: user}} ->
+      {:ok, %{user: user, tokens: {_count, deleted}}} ->
         OAuth.revoke_all_for_user(user.id)
+        disconnect_sessions(deleted, Keyword.get(opts, :except_session))
         {:ok, user}
 
       {:error, :user, changeset, _} ->
         {:error, changeset}
     end
+  end
+
+  # Closes the LiveViews of every deleted session (the acting one included: a
+  # stolen cookie shares its session id), exactly as logout does for one.
+  # Session tokens are stored raw. Runs after the commit. A LiveView caller
+  # passes its own token as `except_session`: broadcasting from inside the
+  # acting LiveView would stop its transport before the event's reply (the
+  # redirect and flash) is delivered, so it calls `disconnect_session/1` itself
+  # afterwards.
+  defp disconnect_sessions(deleted_tokens, except_session) do
+    for {"session", token} <- deleted_tokens, token != except_session do
+      disconnect_session(token)
+    end
+
+    :ok
+  end
+
+  @doc "Closes the LiveViews of the session with this raw token."
+  def disconnect_session(token) do
+    topic = UserToken.live_socket_id(token)
+
+    _ =
+      Phoenix.PubSub.broadcast(Estimate.PubSub, topic, %Phoenix.Socket.Broadcast{
+        topic: topic,
+        event: "disconnect",
+        payload: %{}
+      })
+
+    :ok
   end
 
   ## Role Templates

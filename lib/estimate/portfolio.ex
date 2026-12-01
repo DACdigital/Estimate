@@ -4,6 +4,7 @@ defmodule Estimate.Portfolio do
   """
 
   import Ecto.Query
+  alias Estimate.AccessEvents
   alias Estimate.Accounts
   alias Estimate.Accounts.Currency
   alias Estimate.ChangesetHelpers
@@ -414,6 +415,7 @@ defmodule Estimate.Portfolio do
         end
       end)
     end)
+    |> AccessEvents.broadcast_on_ok(&[&1.user_id])
   end
 
   defp member_locked_for_share?(org_id, user_id) do
@@ -439,6 +441,7 @@ defmodule Estimate.Portfolio do
         |> Repo.update()
       end)
     end)
+    |> AccessEvents.broadcast_on_ok(&[&1.user_id])
   end
 
   @doc """
@@ -450,6 +453,7 @@ defmodule Estimate.Portfolio do
     Repo.ensure_org_context(fn ->
       guard_last_owner(collab, true, &Repo.delete/1)
     end)
+    |> AccessEvents.broadcast_on_ok(&[&1.user_id])
   end
 
   # Runs `write` unless it would strip the project of its last owner. The owner

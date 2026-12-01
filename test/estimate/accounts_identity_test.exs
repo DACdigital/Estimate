@@ -306,4 +306,108 @@ defmodule Estimate.AccountsIdentityTest do
       assert Accounts.get_user_by_email("nobody@example.com") == nil
     end
   end
+
+  describe "a password change closes the user's open LiveViews" do
+    @new_password %{password: "brand_new_pass!", password_confirmation: "brand_new_pass!"}
+
+    defp socket_topic(token), do: "users_sessions:" <> Base.url_encode64(token)
+
+    defp sessions_with_watchers do
+      user = user_fixture()
+      other = user_fixture()
+
+      tokens = for u <- [user, user, other], do: Accounts.generate_user_session_token(u)
+      Enum.each(tokens, &EstimateWeb.Endpoint.subscribe(socket_topic(&1)))
+      {user, tokens}
+    end
+
+    defp assert_disconnected(token) do
+      topic = socket_topic(token)
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, event: "disconnect"}
+    end
+
+    defp refute_disconnected(token) do
+      topic = socket_topic(token)
+      refute_receive %Phoenix.Socket.Broadcast{topic: ^topic, event: "disconnect"}
+    end
+
+    test "update_user_password disconnects every session of the user, not another user's" do
+      {user, [a, b, other_token]} = sessions_with_watchers()
+
+      assert {:ok, _} =
+               Accounts.update_user_password(
+                 user,
+                 valid_user_password(),
+                 Map.put(@new_password, :current_password, valid_user_password())
+               )
+
+      assert_disconnected(a)
+      assert_disconnected(b)
+      refute_disconnected(other_token)
+    end
+
+    test "set_user_password disconnects every session of the user" do
+      {user, [a, b, other_token]} = sessions_with_watchers()
+      assert {:ok, _} = Accounts.set_user_password(user, @new_password)
+      assert_disconnected(a)
+      assert_disconnected(b)
+      refute_disconnected(other_token)
+    end
+
+    test "reset_user_password disconnects every session of the user" do
+      {user, [a, b, other_token]} = sessions_with_watchers()
+      assert {:ok, _} = Accounts.reset_user_password(user, @new_password)
+      assert_disconnected(a)
+      assert_disconnected(b)
+      refute_disconnected(other_token)
+    end
+
+    test "except_session: the excepted session gets nothing from the context call, the others do; its token is still deleted" do
+      {user, [acting, b, other_token]} = sessions_with_watchers()
+
+      assert {:ok, _} =
+               Accounts.update_user_password(
+                 user,
+                 valid_user_password(),
+                 @new_password,
+                 except_session: acting
+               )
+
+      refute_disconnected(acting)
+      assert_disconnected(b)
+      refute_disconnected(other_token)
+      assert Accounts.get_user_by_session_token(acting) == nil
+
+      # the caller closes the acting session itself afterwards
+      assert :ok = Accounts.disconnect_session(acting)
+      assert_disconnected(acting)
+    end
+
+    test "except_session also applies to set_user_password" do
+      {user, [acting, b, _other]} = sessions_with_watchers()
+      assert {:ok, _} = Accounts.set_user_password(user, @new_password, except_session: acting)
+      refute_disconnected(acting)
+      assert_disconnected(b)
+      assert Accounts.get_user_by_session_token(acting) == nil
+    end
+
+    test "without except_session every session is disconnected and every token deleted" do
+      {user, [a, b, _other]} = sessions_with_watchers()
+      assert {:ok, _} = Accounts.set_user_password(user, @new_password)
+      assert_disconnected(a)
+      assert_disconnected(b)
+      assert Accounts.get_user_by_session_token(a) == nil
+      assert Accounts.get_user_by_session_token(b) == nil
+    end
+
+    test "a rejected password change disconnects nobody" do
+      {user, [a, b, _other]} = sessions_with_watchers()
+
+      assert {:error, _} =
+               Accounts.set_user_password(user, %{password: "x", password_confirmation: "y"})
+
+      refute_disconnected(a)
+      refute_disconnected(b)
+    end
+  end
 end

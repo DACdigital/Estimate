@@ -282,7 +282,7 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   end
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     user = socket.assigns.current_user
     is_oauth = is_nil(user.hashed_password)
 
@@ -291,6 +291,8 @@ defmodule EstimateWeb.UserLive.AccountSettings do
 
     {:ok,
      socket
+     # the raw session token stays out of assigns (never rendered)
+     |> put_private(:session_token, session["user_token"])
      |> assign(:page_title, "Account Settings")
      |> assign(:settings_page, :security)
      |> assign(:is_oauth, is_oauth)
@@ -344,15 +346,23 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   def handle_event("save_password", %{"password" => params}, socket) do
     user = socket.assigns.current_user
 
+    # This session's own "disconnect" must go out AFTER the reply below (it
+    # stops the transport); without a known token the context closes every
+    # session at once.
+    token = socket.private[:session_token]
+    opts = if token, do: [except_session: token], else: []
+
     result =
       if socket.assigns.is_oauth do
-        Accounts.set_user_password(user, params)
+        Accounts.set_user_password(user, params, opts)
       else
-        Accounts.update_user_password(user, params["current_password"], params)
+        Accounts.update_user_password(user, params["current_password"], params, opts)
       end
 
     case result do
       {:ok, _user} ->
+        if token, do: disconnect_session_after_reply(token)
+
         {:noreply,
          socket
          |> put_flash(:info, "Password updated — please sign in again")
@@ -423,5 +433,27 @@ defmodule EstimateWeb.UserLive.AccountSettings do
      socket
      |> assign(:revoking_family_id, nil)
      |> assign(:grants, OAuth.list_grants(user_id))}
+  end
+
+  # "disconnect" stops the transport, so it must not go out before the event's
+  # reply (redirect + flash). A successful push_navigate stops this LiveView
+  # right after it sent that reply, so a message to self is never handled: a
+  # helper process waits for this LiveView to exit, then closes the acting
+  # session's other LiveViews (e.g. a second tab). The timeout covers a LiveView
+  # that does not exit.
+  defp disconnect_session_after_reply(token) do
+    live_view = self()
+
+    Task.start(fn ->
+      ref = Process.monitor(live_view)
+
+      receive do
+        {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+      after
+        5_000 -> :ok
+      end
+
+      Accounts.disconnect_session(token)
+    end)
   end
 end
