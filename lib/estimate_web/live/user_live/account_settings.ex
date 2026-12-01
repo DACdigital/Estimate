@@ -366,7 +366,7 @@ defmodule EstimateWeb.UserLive.AccountSettings do
         {:noreply,
          socket
          |> put_flash(:info, "Password updated — please sign in again")
-         |> push_navigate(to: ~p"/users/log_in")}
+         |> redirect(to: ~p"/users/log_in")}
 
       {:error, changeset} ->
         {:noreply, assign(socket, :password_form, to_form(changeset, as: "password"))}
@@ -436,7 +436,9 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   end
 
   # "disconnect" stops the transport, so it must not go out before the event's
-  # reply (redirect + flash). A successful push_navigate stops this LiveView
+  # reply (redirect + flash). The reply is a full-page `redirect/2` (not a live
+  # navigation, which needs the socket to join the next LiveView; the flash
+  # travels in the flash cookie). It stops this LiveView
   # right after it sent that reply, so a message to self is never handled: a
   # helper process waits for this LiveView to exit, then closes the acting
   # session's other LiveViews (e.g. a second tab). The timeout covers a LiveView
