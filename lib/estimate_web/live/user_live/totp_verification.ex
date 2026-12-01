@@ -10,29 +10,20 @@ defmodule EstimateWeb.UserLive.TotpVerification do
       </.auth_header>
 
       <%!--
-        phx-update="ignore" keeps a typed code from being wiped by a LiveView re-render
-        (the form is a plain POST, not a LiveView form). The id differs per mode so the
-        client replaces the form, and thus the input, when the mode is toggled.
+        Both forms are always rendered; the mode only hides one panel. A form whose id changed
+        would be inserted as a new node and its skipped <.auth_submit> placeholder never matched
+        to the old button, leaving no Verify button. phx-update="ignore" keeps a typed code
+        from being wiped by a re-render (these are plain POST forms, not LiveView forms).
       --%>
-      <form
-        action={~p"/users/two-factor/verify"}
-        method="post"
-        class="space-y-4"
-        id={if @use_backup, do: "totp_form_backup", else: "totp_form"}
-        phx-update="ignore"
-      >
-        <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
-
-        <%= if @use_backup do %>
-          <.auth_input
-            name="code"
-            type="text"
-            placeholder="Backup code"
-            class="font-mono"
-            autocomplete="one-time-code"
-            autofocus
-          />
-        <% else %>
+      <div id="totp-code-panel" class={[@use_backup && "hidden"]}>
+        <form
+          action={~p"/users/two-factor/verify"}
+          method="post"
+          class="space-y-4"
+          id="totp_form"
+          phx-update="ignore"
+        >
+          <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
           <.auth_input
             name="code"
             type="text"
@@ -43,10 +34,29 @@ defmodule EstimateWeb.UserLive.TotpVerification do
             autocomplete="one-time-code"
             autofocus
           />
-        <% end %>
+          <.auth_submit>Verify</.auth_submit>
+        </form>
+      </div>
 
-        <.auth_submit>Verify</.auth_submit>
-      </form>
+      <div id="totp-backup-panel" class={[!@use_backup && "hidden"]}>
+        <form
+          action={~p"/users/two-factor/verify"}
+          method="post"
+          class="space-y-4"
+          id="totp_form_backup"
+          phx-update="ignore"
+        >
+          <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+          <.auth_input
+            name="code"
+            type="text"
+            placeholder="Backup code"
+            class="font-mono"
+            autocomplete="one-time-code"
+          />
+          <.auth_submit>Verify</.auth_submit>
+        </form>
+      </div>
 
       <div class="mt-6 text-center">
         <button

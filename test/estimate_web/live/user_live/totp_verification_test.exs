@@ -59,22 +59,44 @@ defmodule EstimateWeb.UserLive.TotpVerificationTest do
       %{lv: lv}
     end
 
-    # The form carries phx-update="ignore" (a typed value must survive re-renders), so the
-    # browser only replaces it when its DOM id changes. LiveViewTest does not emulate
-    # ignore; the id is what we can assert.
-    test "the form id changes with the mode so the browser replaces the ignored form", %{lv: lv} do
-      assert has_element?(lv, "form#totp_form")
-      refute has_element?(lv, "form#totp_form_backup")
+    # Both forms are always rendered (no container changes identity on toggle), so the
+    # browser never has to match a skipped submit button against a replaced form.
+    test "both forms and both Verify buttons exist in every mode", %{lv: lv} do
+      toggle = element(lv, ~s(button[phx-click="toggle_backup"]))
+
+      for _ <- 1..3 do
+        assert has_element?(lv, "#totp_form button[type=submit]")
+        assert has_element?(lv, "#totp_form_backup button[type=submit]")
+        assert has_element?(lv, ~s(#totp_form[phx-update="ignore"]))
+        assert has_element?(lv, ~s(#totp_form_backup[phx-update="ignore"]))
+        render_click(toggle)
+      end
+    end
+
+    test "exactly one panel is hidden per mode", %{lv: lv} do
+      assert has_element?(lv, "#totp-backup-panel.hidden")
+      refute has_element?(lv, "#totp-code-panel.hidden")
 
       lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
 
-      assert has_element?(lv, "form#totp_form_backup")
-      refute has_element?(lv, "form#totp_form")
+      assert has_element?(lv, "#totp-code-panel.hidden")
+      refute has_element?(lv, "#totp-backup-panel.hidden")
 
       lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
 
-      assert has_element?(lv, "form#totp_form")
-      refute has_element?(lv, "form#totp_form_backup")
+      assert has_element?(lv, "#totp-backup-panel.hidden")
+      refute has_element?(lv, "#totp-code-panel.hidden")
+    end
+
+    test "each form has its own csrf token, code field, and only the code form autofocuses",
+         %{lv: lv} do
+      for id <- ["#totp_form", "#totp_form_backup"] do
+        assert has_element?(lv, ~s(#{id} input[name="_csrf_token"]))
+        assert has_element?(lv, ~s(#{id} input[name="code"]))
+      end
+
+      assert has_element?(lv, "#totp_form input[autofocus]")
+      refute has_element?(lv, "#totp_form_backup input[autofocus]")
     end
 
     test "backup mode renders an input that fits an 8-character code; toggling back restores the 6-digit one",
