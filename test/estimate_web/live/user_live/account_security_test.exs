@@ -136,7 +136,7 @@ defmodule EstimateWeb.UserLive.AccountSecurityTest do
     test "correct current password updates and navigates to log in", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/account")
 
-      {:ok, _login_lv, login_html} =
+      {:ok, login_conn} =
         lv
         |> form(~s(form[phx-submit="save_password"]), %{
           "password" => %{
@@ -148,7 +148,7 @@ defmodule EstimateWeb.UserLive.AccountSecurityTest do
         |> render_submit()
         |> follow_redirect(conn, ~p"/users/log_in")
 
-      assert login_html =~ "Password updated"
+      assert html_response(login_conn, 200) =~ "Password updated"
     end
   end
 end
