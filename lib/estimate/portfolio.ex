@@ -272,7 +272,9 @@ defmodule Estimate.Portfolio do
   end
 
   def delete_project(%Project{} = project) do
-    # The project's and its estimations' search_index rows go with it
+    # One DELETE: the project row is locked first, then the cascade reaches its
+    # estimation rows (the lock order other transactions follow, see
+    # Estimations.restore_estimation/1). The project's and its estimations' search_index rows go with it
     # (foreign key ON DELETE CASCADE, not subject to RLS).
     Repo.ensure_org_context(fn -> Repo.delete(project) end)
   end
@@ -488,7 +490,9 @@ defmodule Estimate.Portfolio do
   end
 
   # Locks the project's owner rows in a stable order (deterministic lock order
-  # avoids deadlocks between concurrent callers) and returns their ids.
+  # avoids deadlocks between concurrent callers) and returns their ids. Lock
+  # order everywhere: join-request rows, membership rows, project-collaborator
+  # rows; project row, then its estimation rows; every multi-row lock ORDER BY id.
   defp lock_owner_ids(project_id) do
     from(pc in ProjectCollaborator,
       where: pc.project_id == ^project_id and pc.role == "owner",

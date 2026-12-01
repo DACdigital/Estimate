@@ -423,8 +423,10 @@ defmodule Estimate.Organizations do
 
     Ecto.Multi.new()
     |> Ecto.Multi.run(:lock, fn _repo, _ ->
-      # Lock order everywhere: membership rows, both in one statement ORDER BY id
-      # (same as delete_membership/2), so a concurrent removal cannot deadlock us.
+      # Lock order everywhere: join-request rows, then membership rows (both in
+      # one statement ORDER BY id, same as delete_membership/2), then
+      # project-collaborator rows; project row, then its estimation rows. So a
+      # concurrent removal cannot deadlock us.
       locked = lock_memberships(org_id, [actor.user_id, target.user_id])
       if map_size(locked) == 2, do: {:ok, :locked}, else: {:error, :stale}
     end)
@@ -553,7 +555,8 @@ defmodule Estimate.Organizations do
       multi =
         Ecto.Multi.new()
         |> Ecto.Multi.run(:validate, fn _repo, _ ->
-          # Lock order everywhere: membership rows first, then project owner rows.
+          # Lock order everywhere: join-request rows, then membership rows, then
+          # project-collaborator rows; project row, then its estimation rows.
           locked = lock_memberships(org_id, [removed_user_id | Map.values(reassignments)])
 
           _locked =
@@ -727,6 +730,24 @@ defmodule Estimate.Organizations do
         get_user_membership(user.id, invite.organization_id) -> {:error, :already_member}
         true -> {:ok, user}
       end
+    end)
+    |> Ecto.Multi.run(:lock_join_requests, fn _repo, %{check_invite: user} ->
+      # Lock order everywhere: join-request rows, then membership rows, then
+      # project-collaborator rows (approve_join_request/2 takes them in this
+      # order). Requester side: the accepting user is not a member yet, so the
+      # lock runs past RLS with both ids fixed (under RLS it would lock nothing).
+      locked =
+        Repo.without_rls(fn ->
+          Repo.all(
+            from(jr in pending_join_requests_query(user.id, invite.organization_id),
+              order_by: jr.id,
+              select: jr.id,
+              lock: "FOR UPDATE"
+            )
+          )
+        end)
+
+      {:ok, locked}
     end)
     |> Ecto.Multi.run(:claim, fn repo, _ ->
       now = DateTime.utc_now() |> DateTime.truncate(:second)

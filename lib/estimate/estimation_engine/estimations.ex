@@ -180,22 +180,25 @@ defmodule Estimate.EstimationEngine.Estimations do
   Restores a soft-deleted estimation, auto-marking it current if the project
   has no current estimation.
 
-  Re-reads the row under lock, so a stale struct (purged or already restored
-  by someone else) answers `{:error, :not_found}` instead of raising.
+  Locks the project row, then the estimation row (the order `delete_project/1`'s
+  cascade uses), and re-reads the estimation under that lock: a stale struct
+  (purged, already restored, or its project deleted meanwhile) answers
+  `{:error, :not_found}` instead of raising.
 
-  Returns `{:ok, estimation} | {:error, :not_deleted} | {:error, :not_found} | {:error, :project_not_found} | {:error, Ecto.Changeset.t()}`.
+  Returns `{:ok, estimation} | {:error, :not_deleted} | {:error, :not_found} | {:error, Ecto.Changeset.t()}`.
   """
   def restore_estimation(%Estimation{deleted_at: nil}), do: {:error, :not_deleted}
 
   def restore_estimation(%Estimation{} = estimation) do
     Repo.ensure_org_context(fn ->
       Ecto.Multi.new()
+      |> Ecto.Multi.run(:project, fn _repo, _ -> lock_project(estimation.project_id) end)
       |> Ecto.Multi.run(:trashed, fn _repo, _ -> lock_trashed(estimation.id) end)
       |> Ecto.Multi.update(:restore, fn %{trashed: trashed} ->
         Estimation.restore_changeset(trashed)
       end)
       |> Ecto.Multi.run(:auto_current, fn _repo, %{restore: restored} ->
-        maybe_auto_set_current(restored)
+        auto_set_current_if_none(restored)
       end)
       |> Repo.transaction()
       |> case do
@@ -298,40 +301,47 @@ defmodule Estimate.EstimationEngine.Estimations do
     end)
   end
 
-  # Called inside restore_estimation/1's transaction. Locks the project row
-  # first so two concurrent restores (or a restore racing a create) on the
-  # same project serialise here instead of both passing the exists-check and
-  # one of them hitting the partial unique index — which, inside a
-  # transaction, would abort the whole transaction no matter how Ecto reports
-  # it. The lock serialises a restore against a concurrent create: an
-  # `estimations` INSERT takes FOR KEY SHARE on its parent `projects` row,
-  # which FOR UPDATE conflicts with, so if the restore commits first the
-  # concurrent create fails with "another estimation is already current" —
-  # it does not make the create benign, only serialised against this restore.
-  # Holding FOR UPDATE briefly blocks inserts of any `projects` child for
-  # that project, deliberately (FOR NO KEY UPDATE would drop the create
+  # The project row, locked for the rest of the transaction. Lock order
+  # everywhere: join-request rows, membership rows, project-collaborator rows;
+  # project row, then its estimation rows. delete_project/1 is one DELETE whose
+  # cascade takes the project row first and then the estimation rows, so a
+  # transaction that locks an estimation first and the project afterwards could
+  # deadlock with it.
+  #
+  # Taking it first also serialises two concurrent restores (or a restore racing
+  # a create) on the same project: both would otherwise pass the exists-check in
+  # auto_set_current_if_none/1 and one would hit the partial unique index —
+  # which, inside a transaction, aborts the whole transaction no matter how Ecto
+  # reports it. An `estimations` INSERT takes FOR KEY SHARE on its parent
+  # `projects` row, which FOR UPDATE conflicts with, so if the restore commits
+  # first the concurrent create fails with "another estimation is already
+  # current" — it does not make the create benign, only serialised against this
+  # restore. Holding FOR UPDATE briefly blocks inserts of any `projects` child
+  # for that project, deliberately (FOR NO KEY UPDATE would drop the create
   # serialisation). The changeset still carries the constraint as defense in
-  # depth.
-  defp maybe_auto_set_current(%Estimation{} = estimation) do
-    case Repo.one(from(p in Project, where: p.id == ^estimation.project_id, lock: "FOR UPDATE")) do
-      nil ->
-        {:error, :project_not_found}
+  # depth. A missing project means its estimations are gone too: `:not_found`.
+  defp lock_project(project_id) do
+    case Repo.one(from(p in Project, where: p.id == ^project_id, lock: "FOR UPDATE")) do
+      nil -> {:error, :not_found}
+      project -> {:ok, project}
+    end
+  end
 
-      _locked ->
-        has_current =
-          from(e in Estimation,
-            where:
-              e.project_id == ^estimation.project_id and
-                e.is_current == true and
-                is_nil(e.deleted_at)
-          )
-          |> Repo.exists?()
+  # Called inside restore_estimation/1's transaction, after lock_project/1.
+  defp auto_set_current_if_none(%Estimation{} = estimation) do
+    has_current =
+      from(e in Estimation,
+        where:
+          e.project_id == ^estimation.project_id and
+            e.is_current == true and
+            is_nil(e.deleted_at)
+      )
+      |> Repo.exists?()
 
-        if has_current do
-          {:ok, :unchanged}
-        else
-          Repo.update(Estimation.set_current_changeset(estimation))
-        end
+    if has_current do
+      {:ok, :unchanged}
+    else
+      Repo.update(Estimation.set_current_changeset(estimation))
     end
   end
 end
