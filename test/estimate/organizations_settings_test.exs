@@ -18,6 +18,17 @@ defmodule Estimate.OrganizationsSettingsTest do
         extra
       )
 
+  defp set_columns(org, columns) do
+    import Ecto.Query
+
+    {1, _} =
+      Repo.update_all(from(o in Estimate.Accounts.Organization, where: o.id == ^org.id),
+        set: columns
+      )
+
+    :ok
+  end
+
   describe "SMTP / API-key secrets" do
     setup do
       %{organization: org} = user_with_organization_fixture()
@@ -50,12 +61,20 @@ defmodule Estimate.OrganizationsSettingsTest do
 
     test "an organization without a nonce or without ciphertext decrypts to nil", %{org: org} do
       {:ok, org} = Organizations.update_smtp_settings(org, smtp())
+      stored = Repo.reload!(org)
 
-      assert Organizations.get_decrypted_smtp_password(%{org | smtp_password_nonce: nil}) == nil
+      # the stored columns are what counts (the struct is only an id)
+      set_columns(org, smtp_password_nonce: nil)
+      assert Organizations.get_decrypted_smtp_password(org) == nil
 
-      assert Organizations.get_decrypted_smtp_password(%{org | encrypted_smtp_password: nil}) ==
-               nil
+      set_columns(org,
+        smtp_password_nonce: stored.smtp_password_nonce,
+        encrypted_smtp_password: nil
+      )
 
+      assert Organizations.get_decrypted_smtp_password(org) == nil
+
+      set_columns(org, encrypted_smtp_password: stored.encrypted_smtp_password)
       assert Organizations.get_decrypted_smtp_password(org) == "pw-secret-123"
     end
 
@@ -63,14 +82,9 @@ defmodule Estimate.OrganizationsSettingsTest do
       org: org
     } do
       {:ok, org} = Organizations.update_smtp_settings(org, smtp())
+      set_columns(org, encrypted_smtp_password: :crypto.strong_rand_bytes(40))
 
-      log =
-        capture_log(fn ->
-          assert Organizations.get_decrypted_smtp_password(%{
-                   org
-                   | encrypted_smtp_password: :crypto.strong_rand_bytes(40)
-                 }) == nil
-        end)
+      log = capture_log(fn -> assert Organizations.get_decrypted_smtp_password(org) == nil end)
 
       assert log =~ "encryption: decrypt failed"
       refute log =~ "pw-secret-123"
@@ -107,6 +121,86 @@ defmodule Estimate.OrganizationsSettingsTest do
       refute Organizations.smtp_configured?(%{full | smtp_host: nil})
       refute Organizations.smtp_configured?(%{full | smtp_from_email: ""})
       refute Organizations.smtp_configured?(%{full | encrypted_smtp_password: nil})
+    end
+
+    test "an empty API-key param never clears the stored key (cast turns \"\" into nil)", %{
+      org: org
+    } do
+      {:ok, org} = Organizations.update_ai_settings(org, %{"openrouter_api_key" => "sk-or-keep"})
+
+      {:ok, org} =
+        Organizations.update_ai_settings(org, %{
+          "openrouter_api_key" => "",
+          "openrouter_model" => "acme/model"
+        })
+
+      assert org.openrouter_model == "acme/model"
+      assert Organizations.get_decrypted_api_key(Repo.reload!(org)) == "sk-or-keep"
+    end
+
+    test "clear_ai_key/1 removes key, nonce and resets the version; the rest stays", %{org: org} do
+      {:ok, org} =
+        Organizations.update_ai_settings(org, %{
+          "openrouter_api_key" => "sk-or-gone",
+          "openrouter_model" => "acme/model",
+          "openrouter_system_prompt" => "Be terse."
+        })
+
+      assert {:ok, cleared} = Organizations.clear_ai_key(org)
+      saved = Repo.reload!(cleared)
+
+      assert Organizations.get_decrypted_api_key(saved) == nil
+      assert saved.encrypted_openrouter_api_key == nil
+      assert saved.openrouter_api_key_nonce == nil
+      assert saved.openrouter_key_version == 1
+      assert saved.openrouter_model == "acme/model"
+      assert saved.openrouter_system_prompt == "Be terse."
+    end
+
+    test "clear_smtp_password/1 removes the password; the relay settings stay", %{org: org} do
+      {:ok, org} = Organizations.update_smtp_settings(org, smtp())
+      assert Organizations.smtp_configured?(org)
+
+      assert {:ok, cleared} = Organizations.clear_smtp_password(org)
+      saved = Repo.reload!(cleared)
+
+      assert Organizations.get_decrypted_smtp_password(saved) == nil
+      assert saved.encrypted_smtp_password == nil
+      assert saved.smtp_password_nonce == nil
+      assert saved.smtp_key_version == 1
+      assert saved.smtp_host == "smtp.example.com"
+      assert saved.smtp_from_email == "a@b.co"
+      refute Organizations.smtp_configured?(saved)
+    end
+
+    test "a stale struct never decrypts a removed or replaced API key", %{org: org} do
+      {:ok, stale} =
+        Organizations.update_ai_settings(org, %{"openrouter_api_key" => "sk-or-old-key"})
+
+      assert Organizations.get_decrypted_api_key(stale) == "sk-or-old-key"
+
+      {:ok, _} = Organizations.update_ai_settings(org, %{"openrouter_api_key" => "sk-or-new-key"})
+      assert Organizations.get_decrypted_api_key(stale) == "sk-or-new-key"
+      assert Organizations.mask_api_key(stale) == "sk-o...-key"
+
+      {:ok, _} = Organizations.clear_ai_key(Repo.reload!(org))
+      assert Organizations.get_decrypted_api_key(stale) == nil
+      assert Organizations.mask_api_key(stale) == nil
+    end
+
+    test "a stale struct never decrypts a removed or replaced SMTP password", %{org: org} do
+      {:ok, stale} = Organizations.update_smtp_settings(org, smtp(%{"smtp_password" => "pw-old"}))
+      assert Organizations.get_decrypted_smtp_password(stale) == "pw-old"
+
+      {:ok, _} =
+        Organizations.update_smtp_settings(org, %{"smtp_password" => "pw-new-abcdefghij"})
+
+      assert Organizations.get_decrypted_smtp_password(stale) == "pw-new-abcdefghij"
+      assert Organizations.mask_smtp_password(stale) == "pw-n...ghij"
+
+      {:ok, _} = Organizations.clear_smtp_password(Repo.reload!(org))
+      assert Organizations.get_decrypted_smtp_password(stale) == nil
+      assert Organizations.mask_smtp_password(stale) == nil
     end
 
     test "port and e-mail validation", %{org: org} do

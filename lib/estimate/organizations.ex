@@ -98,6 +98,17 @@ defmodule Estimate.Organizations do
     |> Repo.update()
   end
 
+  @doc "Removes the stored OpenRouter key; model and system prompt stay."
+  def clear_ai_key(%Organization{} = org) do
+    org
+    |> Ecto.Changeset.change(
+      encrypted_openrouter_api_key: nil,
+      openrouter_api_key_nonce: nil,
+      openrouter_key_version: 1
+    )
+    |> Repo.update()
+  end
+
   def get_decrypted_api_key(%Organization{} = org),
     do:
       decrypt_field(
@@ -139,25 +150,41 @@ defmodule Estimate.Organizations do
     |> Repo.update()
   end
 
+  @doc "Removes the stored SMTP password; host, port, username and sender stay."
+  def clear_smtp_password(%Organization{} = org) do
+    org
+    |> Ecto.Changeset.change(
+      encrypted_smtp_password: nil,
+      smtp_password_nonce: nil,
+      smtp_key_version: 1
+    )
+    |> Repo.update()
+  end
+
   def get_decrypted_smtp_password(%Organization{} = org),
     do: decrypt_field(org, :smtp_password_nonce, :encrypted_smtp_password, :smtp_key_version)
 
   def mask_smtp_password(%Organization{} = org),
     do: org |> get_decrypted_smtp_password() |> mask_secret()
 
-  defp decrypt_field(org, nonce_field, cipher_field, version_field) do
-    case {Map.get(org, nonce_field), Map.get(org, cipher_field), Map.get(org, version_field)} do
-      {nil, _, _} ->
-        nil
+  # A stored secret is read from the database at the moment of use, never from
+  # `org`: a struct captured at mount (an open LiveView, a long-lived caller)
+  # would keep decrypting a secret that was removed or replaced since. Only the
+  # id is taken from `org`. `organizations` has no RLS, so no org context needed.
+  defp decrypt_field(%Organization{id: org_id}, nonce_field, cipher_field, version_field) do
+    row =
+      from(o in Organization,
+        where: o.id == ^org_id,
+        select: {field(o, ^nonce_field), field(o, ^cipher_field), field(o, ^version_field)}
+      )
+      |> Repo.one()
 
-      {_, nil, _} ->
-        nil
-
-      {nonce, ciphertext, version} ->
+    case row do
+      {nonce, ciphertext, version} when not is_nil(nonce) and not is_nil(ciphertext) ->
         case Estimate.Encryption.decrypt(nonce, ciphertext, version) do
           {:ok, plaintext} ->
             maybe_reencrypt_field(
-              org,
+              org_id,
               plaintext,
               version,
               nonce_field,
@@ -170,19 +197,22 @@ defmodule Estimate.Organizations do
           _ ->
             nil
         end
+
+      _ ->
+        nil
     end
   end
 
-  defp maybe_reencrypt_field(org, plaintext, version, nonce_field, cipher_field, version_field) do
+  defp maybe_reencrypt_field(org_id, plaintext, version, nonce_field, cipher_field, version_field) do
     if version < Estimate.Encryption.current_version() do
       {:ok, nonce, ciphertext, new_version} = Estimate.Encryption.encrypt(plaintext)
 
-      # Re-check the version in the WHERE, not just the id: `org` may be a
-      # struct read before a concurrent request already rotated this row, in
+      # Re-check the version in the WHERE, not just the id: a concurrent
+      # request may have rotated this row since the read above, in
       # which case this stale write must not go through (0 rows matched)
       # rather than clobbering the already-current row with a redundant
       # re-encryption derived from the old (but still-valid) plaintext.
-      from(o in Organization, where: o.id == ^org.id and field(o, ^version_field) == ^version)
+      from(o in Organization, where: o.id == ^org_id and field(o, ^version_field) == ^version)
       |> Repo.update_all(
         set: [
           {nonce_field, nonce},

@@ -7,6 +7,7 @@ defmodule EstimateWeb.SettingsLive.AiTest do
   use EstimateWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Estimate.AccessHelpers
   import Estimate.AccountsFixtures
 
   alias Estimate.Organizations
@@ -281,6 +282,92 @@ defmodule EstimateWeb.SettingsLive.AiTest do
       html = lv |> element("input[name='ai[openrouter_model]']") |> render_focus()
 
       refute html =~ "phx-click=\"select_model\""
+    end
+  end
+
+  describe "removing the stored key" do
+    setup %{org: org} do
+      test_pid = self()
+
+      Req.Test.stub(Estimate.HTTP, fn conn ->
+        send(test_pid, {:openrouter_called, conn.request_path})
+        Req.Test.json(conn, %{"data" => %{"usage" => 1.25}})
+      end)
+
+      %{org: store_key(org)}
+    end
+
+    test "the remove button is shown only while a key is stored", %{conn: conn, org: org} do
+      {:ok, lv, _} = live(conn, ai_path(org))
+      assert has_element?(lv, "#remove-ai-key")
+
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_ai_key()
+      {:ok, lv, _} = live(conn, ai_path(org))
+      refute has_element?(lv, "#remove-ai-key")
+    end
+
+    test "confirming clears the key, drops the badge and makes no balance lookup", %{
+      conn: conn,
+      org: org
+    } do
+      model = Repo.reload!(org).openrouter_model
+      {:ok, lv, _} = live(conn, ai_path(org))
+      assert render_async(lv) =~ "Connected"
+      # render_async drained the mount-time lookup, so its message is already here
+      assert_received {:openrouter_called, "/api/v1/key"}
+
+      refute has_element?(lv, "#remove-ai-key-modal")
+      lv |> element("#remove-ai-key") |> render_click()
+      assert has_element?(lv, "#remove-ai-key-modal")
+      # asking is not removing
+      assert Organizations.get_decrypted_api_key(Repo.reload!(org)) == @plaintext
+
+      html =
+        lv |> element("#remove-ai-key-modal button[phx-click=remove_ai_key]") |> render_click()
+
+      assert html =~ "API key removed"
+      assert render_async(lv) =~ "sk-or-..."
+
+      saved = Repo.reload!(org)
+      assert saved.encrypted_openrouter_api_key == nil
+      assert saved.openrouter_api_key_nonce == nil
+      assert saved.openrouter_key_version == 1
+      assert saved.openrouter_model == model
+
+      refute has_element?(lv, "#remove-ai-key")
+      refute has_element?(lv, "#remove-ai-key-modal")
+      refute render(lv) =~ "Connected"
+      # the render_async above drained any lookup the removal could have started
+      refute_received {:openrouter_called, _}
+    end
+
+    test "cancelling keeps the key", %{conn: conn, org: org} do
+      {:ok, lv, _} = live(conn, ai_path(org))
+      lv |> element("#remove-ai-key") |> render_click()
+
+      lv
+      |> element("#remove-ai-key-modal button[phx-click=cancel_remove_ai_key]")
+      |> render_click()
+
+      refute has_element?(lv, "#remove-ai-key-modal")
+      assert has_element?(lv, "#remove-ai-key")
+      assert Organizations.get_decrypted_api_key(Repo.reload!(org)) == @plaintext
+    end
+
+    test "an admin demoted while the page is open cannot remove the key", %{org: org} do
+      admin = user_fixture()
+      membership = membership_fixture(admin, org, "admin")
+      {:ok, lv, _} = live(log_in_user(build_conn(), admin), ai_path(org))
+
+      set_role_silently(membership, "member")
+
+      # The live access check drops the event before the handler (and its own
+      # `require_admin`) runs: the page reloads instead of flashing "Not authorized".
+      render_click(lv, "remove_ai_key", %{})
+      {_path, flash} = assert_redirect(lv)
+      assert flash["info"] == "Your access has changed — the page was reloaded."
+
+      assert Organizations.get_decrypted_api_key(Repo.reload!(org)) == @plaintext
     end
   end
 

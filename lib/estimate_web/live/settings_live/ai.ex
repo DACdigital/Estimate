@@ -68,6 +68,15 @@ defmodule EstimateWeb.SettingsLive.Ai do
                   autocomplete="off"
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
                 />
+                <button
+                  :if={@ai_configured}
+                  id="remove-ai-key"
+                  type="button"
+                  phx-click="confirm_remove_ai_key"
+                  class="mt-1.5 text-xs text-base-content/40 hover:text-error transition-colors"
+                >
+                  Remove key
+                </button>
               </div>
               <div class="relative" phx-click-away="close_model_dropdown">
                 <label class="block text-xs font-medium text-base-content/60 mb-1.5">Model</label>
@@ -141,6 +150,16 @@ defmodule EstimateWeb.SettingsLive.Ai do
           </div>
         </.form>
       </div>
+
+      <.confirm_modal
+        :if={@removing_ai_key}
+        id="remove-ai-key-modal"
+        title="Remove API key"
+        message="Remove the stored OpenRouter API key? AI features stop working until a new key is saved."
+        confirm_text="Remove"
+        confirm_event="remove_ai_key"
+        cancel_event="cancel_remove_ai_key"
+      />
     </div>
     """
   end
@@ -160,6 +179,7 @@ defmodule EstimateWeb.SettingsLive.Ai do
        |> assign(:ai_form, to_form(ai_changeset, as: :ai))
        |> assign(:ai_configured, org.encrypted_openrouter_api_key != nil)
        |> assign(:ai_key_masked, Organizations.mask_api_key(org))
+       |> assign(:removing_ai_key, false)
        |> assign(:model_query, org.openrouter_model || "")
        |> assign(:model_results, [])
        |> assign(:model_dropdown_open, false)
@@ -241,6 +261,38 @@ defmodule EstimateWeb.SettingsLive.Ai do
 
         {:error, changeset} ->
           {:noreply, assign(socket, ai_form: to_form(changeset, as: :ai))}
+      end
+    end)
+  end
+
+  def handle_event("confirm_remove_ai_key", _params, socket) do
+    require_admin(socket, fn -> {:noreply, assign(socket, :removing_ai_key, true)} end)
+  end
+
+  def handle_event("cancel_remove_ai_key", _params, socket) do
+    {:noreply, assign(socket, :removing_ai_key, false)}
+  end
+
+  def handle_event("remove_ai_key", _params, socket) do
+    require_admin(socket, fn ->
+      case Organizations.clear_ai_key(socket.assigns.current_organization) do
+        {:ok, org} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "API key removed")
+           # a verification still in flight must not paint a badge for a deleted key
+           |> cancel_async(:ai_balance)
+           |> assign(:current_organization, org)
+           |> assign(:removing_ai_key, false)
+           |> assign(:ai_configured, false)
+           |> assign(:ai_key_masked, nil)
+           |> maybe_fetch_balance(org)}
+
+        {:error, _changeset} ->
+          {:noreply,
+           socket
+           |> assign(:removing_ai_key, false)
+           |> put_flash(:error, "Could not remove the API key")}
       end
     end)
   end

@@ -5,6 +5,7 @@ defmodule EstimateWeb.SettingsLive.EmailTest do
 
   import ExUnit.CaptureLog
   import Phoenix.LiveViewTest
+  import Estimate.AccessHelpers
   import Estimate.AccountsFixtures
 
   alias Estimate.Organizations
@@ -178,6 +179,103 @@ defmodule EstimateWeb.SettingsLive.EmailTest do
         html = lv |> element("button", "Send Test") |> render_click()
         assert html =~ "Email failed: the SMTP server rejected the username or password"
       end)
+    end
+  end
+
+  describe "removing the stored password" do
+    setup %{org: org} do
+      %{org: smtp_org(org)}
+    end
+
+    test "the remove button is shown only while a password is stored", %{conn: conn, org: org} do
+      {:ok, lv, _} = live(conn, email_path(org))
+      assert has_element?(lv, "#remove-smtp-password")
+
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_smtp_password()
+      {:ok, lv, _} = live(conn, email_path(org))
+      refute has_element?(lv, "#remove-smtp-password")
+    end
+
+    test "confirming clears the password, keeps the relay settings, drops Send Test", %{
+      conn: conn,
+      org: org
+    } do
+      {:ok, lv, _} = live(conn, email_path(org))
+      assert has_element?(lv, "button", "Send Test")
+
+      lv |> element("#remove-smtp-password") |> render_click()
+      assert has_element?(lv, "#remove-smtp-password-modal")
+      # asking is not removing
+      assert Organizations.get_decrypted_smtp_password(Repo.reload!(org)) == "s3cret-pass"
+
+      html =
+        lv
+        |> element("#remove-smtp-password-modal button[phx-click=remove_smtp_password]")
+        |> render_click()
+
+      assert html =~ "SMTP password removed"
+      assert html =~ "App password"
+      refute html =~ "Connected"
+
+      saved = Repo.reload!(org)
+      assert saved.encrypted_smtp_password == nil
+      assert saved.smtp_password_nonce == nil
+      assert saved.smtp_key_version == 1
+      assert saved.smtp_host == "smtp.example.test"
+      assert saved.smtp_username == "mailer"
+      assert saved.smtp_from_email == "noreply@example.test"
+
+      refute has_element?(lv, "#remove-smtp-password")
+      refute has_element?(lv, "#remove-smtp-password-modal")
+      refute has_element?(lv, "button", "Send Test")
+    end
+
+    test "cancelling keeps the password", %{conn: conn, org: org} do
+      {:ok, lv, _} = live(conn, email_path(org))
+      lv |> element("#remove-smtp-password") |> render_click()
+
+      lv
+      |> element("#remove-smtp-password-modal button[phx-click=cancel_remove_smtp_password]")
+      |> render_click()
+
+      refute has_element?(lv, "#remove-smtp-password-modal")
+      assert has_element?(lv, "#remove-smtp-password")
+      assert Organizations.get_decrypted_smtp_password(Repo.reload!(org)) == "s3cret-pass"
+    end
+
+    test "an admin demoted while the page is open cannot remove the password", %{org: org} do
+      admin = user_fixture()
+      membership = membership_fixture(admin, org, "admin")
+      {:ok, lv, _} = live(log_in_user(build_conn(), admin), email_path(org))
+
+      set_role_silently(membership, "member")
+
+      # The live access check drops the event before the handler (and its own
+      # `require_admin`) runs: the page reloads instead of flashing "Not authorized".
+      render_click(lv, "remove_smtp_password", %{})
+      {_path, flash} = assert_redirect(lv)
+      assert flash["info"] == "Your access has changed — the page was reloaded."
+
+      assert Organizations.get_decrypted_smtp_password(Repo.reload!(org)) == "s3cret-pass"
+    end
+  end
+
+  describe "Send Test from a tab opened before the password was removed" do
+    test "sends nothing and flashes the error", %{conn: conn, org: org} do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = smtp_org(org)
+      {:ok, lv, _} = live(conn, email_path(org))
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_smtp_password()
+
+      log =
+        capture_log(fn ->
+          html = lv |> element("button", "Send Test") |> render_click()
+          assert html =~ "Email failed: SMTP username and password are required"
+          refute html =~ "Test email sent"
+        end)
+
+      assert log =~ "SMTP test email failed"
+      refute_received {:smtp_delivery, _, _}
     end
   end
 

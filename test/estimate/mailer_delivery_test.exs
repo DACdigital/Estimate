@@ -7,7 +7,7 @@ defmodule Estimate.MailerDeliveryTest do
   import Estimate.AccountsFixtures
   import Swoosh.Email, except: [from: 2]
 
-  alias Estimate.{Mailer, Organizations}
+  alias Estimate.{Mailer, Organizations, Repo}
   alias Estimate.TestSupport.SMTPAdapterStub
 
   @password "s3cr3t-smtp-pa55word"
@@ -114,14 +114,23 @@ defmodule Estimate.MailerDeliveryTest do
       refute log =~ @password
     end
 
-    test "an organization without a stored password passes nil" do
+    test "an organization without a stored password is refused before the adapter is called" do
       SMTPAdapterStub.stub({:ok, "queued"})
       %{organization: org} = user_with_organization_fixture()
 
-      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), %{org | smtp_host: "h"})
-      assert_receive {:smtp_delivery, _, config}
-      assert config[:password] == nil
-      assert config[:relay] == "h"
+      assert {:error, :no_credentials} =
+               Mailer.deliver_with_org_smtp(email(), %{org | smtp_host: "h"})
+
+      refute_received {:smtp_delivery, _, _}
+    end
+
+    test "a password removed behind a stale struct's back is not used" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      stale = org_with_smtp(%{})
+      {:ok, _} = Organizations.clear_smtp_password(Repo.reload!(stale))
+
+      assert {:error, :no_credentials} = Mailer.deliver_with_org_smtp(email(), stale)
+      refute_received {:smtp_delivery, _, _}
     end
   end
 

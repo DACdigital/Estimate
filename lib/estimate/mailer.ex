@@ -4,19 +4,24 @@ defmodule Estimate.Mailer do
   alias Estimate.Organizations
 
   def deliver_with_org_smtp(%Swoosh.Email{} = email, org) do
-    password = Organizations.get_decrypted_smtp_password(org)
+    case Organizations.get_decrypted_smtp_password(org) do
+      nil ->
+        # Removed (or never set): no connection attempt with a nil password.
+        {:error, :no_credentials}
 
-    config = [
-      relay: org.smtp_host,
-      port: org.smtp_port || 587,
-      username: org.smtp_username,
-      password: password,
-      tls: :always,
-      auth: :always,
-      ssl: org.smtp_port == 465
-    ]
+      password ->
+        config = [
+          relay: org.smtp_host,
+          port: org.smtp_port || 587,
+          username: org.smtp_username,
+          password: password,
+          tls: :always,
+          auth: :always,
+          ssl: org.smtp_port == 465
+        ]
 
-    smtp_adapter().deliver(email, config)
+        smtp_adapter().deliver(email, config)
+    end
   end
 
   # Test seam: tests swap in a stub adapter (test/support/smtp_adapter_stub.ex).

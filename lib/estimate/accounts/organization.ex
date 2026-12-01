@@ -112,12 +112,6 @@ defmodule Estimate.Accounts.Organization do
       nil ->
         changeset
 
-      "" ->
-        changeset
-        |> put_change(:encrypted_smtp_password, nil)
-        |> put_change(:smtp_password_nonce, nil)
-        |> put_change(:smtp_key_version, 1)
-
       password ->
         {:ok, nonce, ciphertext, version} = Encryption.encrypt(password)
 
@@ -132,12 +126,6 @@ defmodule Estimate.Accounts.Organization do
     case get_change(changeset, :openrouter_api_key) do
       nil ->
         changeset
-
-      "" ->
-        changeset
-        |> put_change(:encrypted_openrouter_api_key, nil)
-        |> put_change(:openrouter_api_key_nonce, nil)
-        |> put_change(:openrouter_key_version, 1)
 
       key ->
         {:ok, nonce, ciphertext, version} = Encryption.encrypt(key)

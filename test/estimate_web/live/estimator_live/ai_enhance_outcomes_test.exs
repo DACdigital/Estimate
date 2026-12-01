@@ -82,6 +82,27 @@ defmodule EstimateWeb.EstimatorLive.AiEnhanceOutcomesTest do
     refute_push_event(lv, "ai_set_description", _)
   end
 
+  test "a key removed while the estimator is open is not used: AI not configured", ctx do
+    org = with_key(ctx.org)
+    Application.put_env(:estimate, :ai_enhancer, RewritingAI)
+    {:ok, lv, _} = live(log_in_user(ctx.conn, ctx.owner), estimator_path(ctx))
+    render_click(lv, "add_epic", %{})
+
+    # behind the open page's back: its current_organization still holds the key
+    {:ok, _} = Estimate.Organizations.clear_ai_key(Estimate.Repo.reload!(org))
+
+    html =
+      render_click(lv, "ai_enhance_description", %{
+        "description" => "hello",
+        "name" => "E",
+        "target" => "epic"
+      })
+
+    assert html =~ "AI not configured"
+    assert assigns(lv).ai_loading == nil
+    refute_receive {:enhancer_called, _, _, _, _, _}, 100
+  end
+
   test "success: the page passes the org's key, model and prompt, and the enhanced text saves with the epic",
        ctx do
     with_key(ctx.org)

@@ -93,6 +93,58 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
       assert Repo.get_by!(Invite, email: "later@example.test")
       assert_receive {:smtp_delivery, _, _}
     end
+
+    test "after the password is removed an invitation is only created, with the not-configured flash",
+         %{conn: conn, org: org} do
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_smtp_password()
+      {:ok, lv, _} = live(conn, members_path(org))
+
+      html =
+        lv
+        |> form("#invite-form", %{
+          "invite" => %{"email" => "nomail@example.test", "role" => "member"}
+        })
+        |> render_submit()
+
+      assert html =~ "Invite created — copy link to share"
+      refute html =~ "Invitation sent via email!"
+      assert Repo.get_by!(Invite, email: "nomail@example.test")
+      refute_received {:smtp_delivery, _, _}
+    end
+  end
+
+  describe "invite by e-mail from a tab opened before the password was removed" do
+    test "creates the invite only; nothing is sent and the flash is the mail-error one",
+         %{conn: conn, org: org} do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = smtp_org(org)
+      {:ok, lv, _} = live(conn, members_path(org))
+
+      # removed behind the open tab's back: its current_organization still says "configured"
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_smtp_password()
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          lv
+          |> form("#invite-form", %{
+            "invite" => %{"email" => "stale@example.test", "role" => "member"}
+          })
+          |> render_submit()
+        end)
+
+      assert log =~ "Invite e-mail failed: :no_credentials"
+
+      refute_received {:smtp_delivery, _, _}
+      assert Repo.get_by!(Invite, email: "stale@example.test")
+      # the stale struct still claims SMTP is configured, so the flow takes its mail-error path
+      assert has_element?(
+               lv,
+               "#flash-error",
+               "Invitation created, but the e-mail could not be sent"
+             )
+
+      assert has_element?(lv, "#flash-error", Estimate.Mailer.describe_error(:no_credentials))
+    end
   end
 
   describe "invitations tab" do

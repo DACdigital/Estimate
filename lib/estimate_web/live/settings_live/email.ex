@@ -78,6 +78,15 @@ defmodule EstimateWeb.SettingsLive.Email do
                   autocomplete="off"
                   class="w-full px-3 py-2 border border-base-content/20 rounded-lg text-sm"
                 />
+                <button
+                  :if={@smtp_password_stored}
+                  id="remove-smtp-password"
+                  type="button"
+                  phx-click="confirm_remove_smtp_password"
+                  class="mt-1.5 text-xs text-base-content/40 hover:text-error transition-colors"
+                >
+                  Remove password
+                </button>
               </div>
               <div class="grid grid-cols-2 gap-4">
                 <div>
@@ -132,6 +141,16 @@ defmodule EstimateWeb.SettingsLive.Email do
           </div>
         </.form>
       </div>
+
+      <.confirm_modal
+        :if={@removing_smtp_password}
+        id="remove-smtp-password-modal"
+        title="Remove SMTP password"
+        message="Remove the stored SMTP password? E-mails cannot be sent through this server until a new password is saved."
+        confirm_text="Remove"
+        confirm_event="remove_smtp_password"
+        cancel_event="cancel_remove_smtp_password"
+      />
     </div>
     """
   end
@@ -150,7 +169,9 @@ defmodule EstimateWeb.SettingsLive.Email do
        |> assign(:settings_page, :email)
        |> assign(:email_form, to_form(email_changeset, as: :email))
        |> assign(:smtp_configured, Organizations.smtp_configured?(org))
-       |> assign(:smtp_password_masked, Organizations.mask_smtp_password(org))}
+       |> assign(:smtp_password_masked, Organizations.mask_smtp_password(org))
+       |> assign(:smtp_password_stored, org.encrypted_smtp_password != nil)
+       |> assign(:removing_smtp_password, false)}
     else
       {:ok,
        socket
@@ -180,10 +201,41 @@ defmodule EstimateWeb.SettingsLive.Email do
            |> assign(:current_organization, org)
            |> assign(:email_form, to_form(email_changeset, as: :email))
            |> assign(:smtp_configured, Organizations.smtp_configured?(org))
-           |> assign(:smtp_password_masked, Organizations.mask_smtp_password(org))}
+           |> assign(:smtp_password_masked, Organizations.mask_smtp_password(org))
+           |> assign(:smtp_password_stored, org.encrypted_smtp_password != nil)}
 
         {:error, changeset} ->
           {:noreply, assign(socket, email_form: to_form(changeset, as: :email))}
+      end
+    end)
+  end
+
+  def handle_event("confirm_remove_smtp_password", _params, socket) do
+    require_admin(socket, fn -> {:noreply, assign(socket, :removing_smtp_password, true)} end)
+  end
+
+  def handle_event("cancel_remove_smtp_password", _params, socket) do
+    {:noreply, assign(socket, :removing_smtp_password, false)}
+  end
+
+  def handle_event("remove_smtp_password", _params, socket) do
+    require_admin(socket, fn ->
+      case Organizations.clear_smtp_password(socket.assigns.current_organization) do
+        {:ok, org} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "SMTP password removed")
+           |> assign(:current_organization, org)
+           |> assign(:removing_smtp_password, false)
+           |> assign(:smtp_configured, false)
+           |> assign(:smtp_password_stored, false)
+           |> assign(:smtp_password_masked, nil)}
+
+        {:error, _changeset} ->
+          {:noreply,
+           socket
+           |> assign(:removing_smtp_password, false)
+           |> put_flash(:error, "Could not remove the SMTP password")}
       end
     end)
   end
