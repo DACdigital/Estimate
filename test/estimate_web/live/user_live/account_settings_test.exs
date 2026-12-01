@@ -294,6 +294,70 @@ defmodule EstimateWeb.UserLive.AccountSettingsTest do
       assert length(Totp.get_backup_hashes(Accounts.get_user!(user.id))) == 10
     end
 
+    defp login_with_code(user, code) do
+      conn =
+        post(build_conn(), ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => valid_user_password()}
+        })
+
+      post(conn, ~p"/users/two-factor/verify", %{"code" => code})
+    end
+
+    defp submit_disable(lv, code),
+      do: lv |> form(~s(form[phx-submit="disable_totp"]), %{"code" => code}) |> render_submit()
+
+    test "a backup code spent at login after the page was mounted is refused", %{conn: conn} do
+      %{user: user, backup_codes: [code | _]} = user_with_totp_fixture()
+      {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")
+      lv |> element(~s(button[phx-click="show_disable_form"])) |> render_click()
+
+      assert get_session(login_with_code(user, code), :user_token)
+
+      assert submit_disable(lv, code) =~ "Invalid code"
+      assert User.totp_enabled?(Accounts.get_user!(user.id))
+    end
+
+    test "a TOTP code used at login after the page was mounted cannot be replayed", %{conn: conn} do
+      %{user: user, secret: secret} = user_with_totp_fixture()
+      user = backdate_totp_last_used_at(user)
+      {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")
+      lv |> element(~s(button[phx-click="show_disable_form"])) |> render_click()
+
+      code = valid_totp_code(secret)
+      assert get_session(login_with_code(user, code), :user_token)
+
+      assert submit_disable(lv, code) =~ "Invalid code"
+      assert User.totp_enabled?(Accounts.get_user!(user.id))
+    end
+
+    test "after 5 wrong codes even a correct one is refused with the too-many-attempts flash",
+         %{conn: conn} do
+      %{user: user, secret: secret} = user_with_totp_fixture()
+      user = backdate_totp_last_used_at(user)
+      {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")
+      lv |> element(~s(button[phx-click="show_disable_form"])) |> render_click()
+
+      for _ <- 1..5, do: assert(submit_disable(lv, "000000") =~ "Invalid code")
+
+      html = submit_disable(lv, valid_totp_code(secret))
+
+      assert html =~ "Too many attempts. Please try again later."
+      assert User.totp_enabled?(Accounts.get_user!(user.id))
+    end
+
+    test "a correct code within the limit disables 2FA and resets the counter", %{conn: conn} do
+      %{user: user, secret: secret} = user_with_totp_fixture()
+      user = backdate_totp_last_used_at(user)
+      {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")
+      lv |> element(~s(button[phx-click="show_disable_form"])) |> render_click()
+
+      for _ <- 1..4, do: assert(submit_disable(lv, "000000") =~ "Invalid code")
+      assert submit_disable(lv, valid_totp_code(secret)) =~ "Two-factor authentication disabled"
+
+      refute User.totp_enabled?(Accounts.get_user!(user.id))
+      assert {:allow, 1} = Estimate.RateLimit.check(:totp_attempt, user.id)
+    end
+
     test "a code with surrounding spaces is accepted (trimmed)", %{conn: conn} do
       %{user: user, secret: secret} = user_with_totp_fixture()
       user = backdate_totp_last_used_at(user)

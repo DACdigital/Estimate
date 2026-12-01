@@ -4,6 +4,7 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   alias Estimate.Accounts
   alias Estimate.Accounts.{Totp, User}
   alias Estimate.MCP.OAuth
+  alias Estimate.RateLimit
 
   @impl true
   def render(assigns) do
@@ -384,25 +385,17 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   end
 
   def handle_event("disable_totp", %{"code" => code}, socket) do
-    user = socket.assigns.current_user
+    # Same attempt bucket as the login's second factor (same user, same
+    # factor); every submission counts. The user is re-read: the mount-time
+    # struct has stale last-used time, backup-code hashes and secret.
+    user_id = socket.assigns.current_user.id
 
-    case Totp.verify_code_or_backup(user, String.trim(code)) do
-      {:ok, _user} ->
-        case Totp.disable_totp(user) do
-          {:ok, updated_user} ->
-            {:noreply,
-             socket
-             |> assign(:current_user, updated_user)
-             |> assign(:totp_enabled, false)
-             |> assign(:show_disable_form, false)
-             |> put_flash(:info, "Two-factor authentication disabled")}
+    case RateLimit.check(:totp_attempt, user_id) do
+      {:allow, _} ->
+        disable_totp(socket, Accounts.get_user!(user_id), String.trim(code))
 
-          {:error, _} ->
-            {:noreply, put_flash(socket, :error, "Failed to disable 2FA")}
-        end
-
-      _invalid ->
-        {:noreply, put_flash(socket, :error, "Invalid code")}
+      {:deny, _} ->
+        {:noreply, put_flash(socket, :error, "Too many attempts. Please try again later.")}
     end
   end
 
@@ -433,6 +426,29 @@ defmodule EstimateWeb.UserLive.AccountSettings do
      socket
      |> assign(:revoking_family_id, nil)
      |> assign(:grants, OAuth.list_grants(user_id))}
+  end
+
+  defp disable_totp(socket, user, code) do
+    case Totp.verify_code_or_backup(user, code) do
+      {:ok, _user} ->
+        case Totp.disable_totp(user) do
+          {:ok, updated_user} ->
+            RateLimit.reset(:totp_attempt, user.id)
+
+            {:noreply,
+             socket
+             |> assign(:current_user, updated_user)
+             |> assign(:totp_enabled, false)
+             |> assign(:show_disable_form, false)
+             |> put_flash(:info, "Two-factor authentication disabled")}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Failed to disable 2FA")}
+        end
+
+      _invalid ->
+        {:noreply, put_flash(socket, :error, "Invalid code")}
+    end
   end
 
   # "disconnect" stops the transport, so it must not go out before the event's
