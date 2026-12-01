@@ -25,6 +25,34 @@ defmodule EstimateWeb.MCP.Tools.ProjectsTest do
       assert %{"projects" => [%{"name" => "Apollo"}]} = json_content(response)
     end
 
+    test "customer_id narrows the list to that customer's projects", %{
+      owner: owner,
+      org: org,
+      customer: customer
+    } do
+      other_customer = customer_fixture(org)
+      project_fixture(other_customer, owner, %{"name" => "Gemini"})
+      frame = mcp_frame(owner, org, "owner")
+
+      assert {:reply, all, _} = ListProjects.execute(%{limit: 50}, frame)
+
+      assert all
+             |> json_content()
+             |> Map.fetch!("projects")
+             |> Enum.map(& &1["name"])
+             |> Enum.sort() == ["Apollo", "Gemini"]
+
+      assert {:reply, narrowed, _} =
+               ListProjects.execute(%{limit: 50, customer_id: customer.id}, frame)
+
+      assert [%{"name" => "Apollo"}] = json_content(narrowed)["projects"]
+
+      assert {:reply, none, _} =
+               ListProjects.execute(%{limit: 50, customer_id: Ecto.UUID.generate()}, frame)
+
+      assert json_content(none)["projects"] == []
+    end
+
     test "member without collaborator access sees nothing", %{org: org} do
       member = user_fixture()
       membership_fixture(member, org, "member")

@@ -39,4 +39,16 @@ defmodule Estimate.MCP.OAuth.ScopesTest do
       assert nullable == "NO"
     end
   end
+
+  test "a scope that is not a string is rejected, not crashed on" do
+    for bad <- [123, %{"mcp:read" => true}, ["mcp:read"], :"mcp:read"] do
+      assert Scopes.parse(bad) == {:error, :invalid_scope}
+    end
+  end
+
+  test "write? is false for anything that is neither a scope list nor a scope string" do
+    refute Scopes.write?(nil)
+    refute Scopes.write?(%{scope: "mcp:write"})
+    refute Scopes.write?(:"mcp:write")
+  end
 end

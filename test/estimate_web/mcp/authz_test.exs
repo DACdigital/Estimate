@@ -25,6 +25,11 @@ defmodule EstimateWeb.MCP.AuthzTest do
       assert Authz.require_org_admin(claims(owner, org, "admin")) == :ok
       assert Authz.require_org_admin(claims(owner, org, "member")) == {:error, :unauthorized}
     end
+
+    test "claims without a role never pass", %{owner: owner} do
+      assert Authz.require_org_admin(%{user_id: owner.id}) == {:error, :unauthorized}
+      assert Authz.require_org_admin(%{}) == {:error, :unauthorized}
+    end
   end
 
   describe "require_can_edit_project" do

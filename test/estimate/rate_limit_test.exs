@@ -32,6 +32,14 @@ defmodule Estimate.RateLimitTest do
     assert {:allow, 2} = RateLimit.check(:login_email, lower)
   end
 
+  test "a non-string key is counted under its string form" do
+    number = System.unique_integer([:positive])
+
+    assert {:allow, 1} = RateLimit.check(:totp_attempt, number)
+    assert {:allow, 2} = RateLimit.check(:totp_attempt, Integer.to_string(number))
+    assert {:allow, 3} = RateLimit.check(:totp_attempt, number)
+  end
+
   test "reset/2 zeroes the counter for a bucket/key" do
     key = "reset-test-#{System.unique_integer([:positive])}"
     assert {:allow, 1} = RateLimit.check(:totp_attempt, key)

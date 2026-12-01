@@ -13,7 +13,7 @@ defmodule Estimate.MixProject do
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
       test_coverage: [
-        summary: [threshold: 79],
+        summary: [threshold: 97],
         ignore_modules: [
           ~r/^Inspect\./,
           Estimate.Schema,
@@ -34,6 +34,9 @@ defmodule Estimate.MixProject do
           Estimate.TestSupport.SMTPAdapterStub,
           EstimateWeb.TestSupport.SafeEventsBareLive,
           EstimateWeb.TestSupport.SafeEventsDeepLive,
+          EstimateWeb.TestSupport.SafeEventsOwnHeadLive,
+          EstimateWeb.TestSupport.SafeEventsComponent,
+          EstimateWeb.TestSupport.SafeEventsComponentLive,
           SafeEventsOutside,
           EstimateWeb.TemplatesLiveHelpers
         ]

@@ -326,6 +326,15 @@ defmodule Estimate.SearchIndexTest do
       assert Search.search(scope, "\0\0\0") == []
     end
 
+    test "a query that is not valid UTF-8 finds nothing and does not raise", %{org: org} do
+      scope = org_owner_scope(org)
+
+      assert Search.search(scope, <<"Zymurgy", 0xFF, 0xFE>>) == []
+      assert Search.search(scope, <<0xC3, 0x28, "Zymurgy">>) == []
+      # the same words, valid, do find the customer
+      assert [%{type: "customer"}] = Search.search(scope, "Zymurgy", types: ["customer"])
+    end
+
     test "a stop-word-only query does not raise", %{org: org} do
       assert is_list(Search.search(org_owner_scope(org), "the"))
       assert is_list(Search.search(org_owner_scope(org), "the and of"))
@@ -371,6 +380,19 @@ defmodule Estimate.SearchIndexTest do
       assert String.starts_with?(row.subtitle, "Ccc")
 
       assert estimation.id in Enum.map(Search.search(org_owner_scope(org), "Longnamed"), & &1.id)
+    end
+
+    test "a customer without a key is indexed with no subtitle", %{org: org} do
+      customer = customer_fixture(org, %{"name" => "Keyless Holdings"})
+
+      assert {:ok, _} = Search.index_customer(%{customer | key: nil})
+
+      row = Repo.get_by!(SearchIndex, searchable_type: "customer", searchable_id: customer.id)
+      assert row.subtitle == nil
+      assert row.title == "Keyless Holdings"
+
+      assert [%{subtitle: nil, title: "Keyless Holdings"}] =
+               Search.search(org_owner_scope(org), "Keyless", types: ["customer"])
     end
 
     test "an over-long title is cut to the column, not an exception", %{org: org, owner: owner} do

@@ -80,6 +80,13 @@ defmodule Estimate.MCP.OAuthGrantsTest do
     assert OAuth.list_grants(ctx.user.id) == []
   end
 
+  test "revoke_grant with a family id that is not a UUID is not_found, not a crash", ctx do
+    t = grant(ctx.user, ctx.org, ctx.client)
+
+    assert OAuth.revoke_grant(ctx.user.id, "not-a-uuid") == {:error, :not_found}
+    assert {:ok, %{}} = OAuth.verify_access_token(t.access_token)
+  end
+
   test "revoke_grant after a rotation only counts the live child, and kills it", ctx do
     t = grant(ctx.user, ctx.org, ctx.client)
     [g] = OAuth.list_grants(ctx.user.id)

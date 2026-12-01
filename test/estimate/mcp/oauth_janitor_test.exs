@@ -177,6 +177,33 @@ defmodule Estimate.MCP.OAuth.JanitorTest do
     end
   end
 
+  test "a successful run logs only the aggregate counts" do
+    previous = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous) end)
+
+    pid =
+      start_supervised!(
+        {Janitor,
+         [
+           enabled: true,
+           interval_ms: 60_000,
+           initial_delay_ms: 60_000,
+           run_fun: fn -> %{codes: 2, tokens: 3, clients: 4} end,
+           name: :janitor_counts_under_test
+         ]}
+      )
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :info], fn ->
+        send(pid, :run)
+        :sys.get_state(pid)
+      end)
+
+    assert log =~ "oauth janitor: pruned 2 codes, 3 tokens, 4 clients"
+    refute log =~ "run failed"
+  end
+
   test "a raising run_fun never crashes the janitor process; it logs and reschedules" do
     pid =
       start_supervised!({Janitor,

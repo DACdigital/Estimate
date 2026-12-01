@@ -1,9 +1,10 @@
 defmodule EstimateWeb.CoreComponentsRenderTest do
-  # The CoreComponents the app actually uses (avatar, flash, input with a field, auth
+  # The CoreComponents the app renders today (avatar, flash, input with a field, auth
   # chrome, badge, icon, modal, error, time_ago, project_status_class, translate_error,
-  # show/hide). Components nothing in lib/ renders (button, table, list, confirm_modal,
-  # translate_errors, input types hidden/checkbox/select/textarea) are deliberately not
-  # tested here; see the task report ("Unused code noticed").
+  # show/hide). confirm_modal/1 is used by 13 pages and is covered through their LiveView
+  # tests. button, table, list, translate_errors and the input types hidden / checkbox /
+  # select / textarea are not rendered by any page yet; core_components_variants_test.exs
+  # covers them.
   use ExUnit.Case, async: true
 
   import Phoenix.Component, only: [to_form: 2]

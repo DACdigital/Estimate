@@ -417,4 +417,142 @@ defmodule EstimateWeb.OAuthAuthorizeTest do
     assert query["error"] == "invalid_scope"
     refute Map.has_key?(query, "code")
   end
+
+  describe "refusals never mint a code" do
+    defp code_count, do: Estimate.Repo.aggregate(Estimate.MCP.OAuth.Code, :count)
+
+    test "approve with an unknown client renders the error page, never a redirect", %{
+      conn: conn,
+      client: client,
+      org: org
+    } do
+      before = code_count()
+
+      params =
+        authorize_params(client, %{"client_id" => Ecto.UUID.generate()})
+        |> Map.merge(%{"decision" => "approve", "organization_id" => org.id})
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      assert html_response(conn, 400) =~ "not recognized"
+      assert code_count() == before
+    end
+
+    test "approve with a redirect_uri the client did not register renders the error page", %{
+      conn: conn,
+      client: client,
+      org: org
+    } do
+      before = code_count()
+
+      params =
+        authorize_params(client, %{"redirect_uri" => "https://evil.example/cb"})
+        |> Map.merge(%{"decision" => "approve", "organization_id" => org.id})
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      assert html_response(conn, 400) =~ "not recognized"
+      assert code_count() == before
+    end
+
+    test "deny with an unknown client renders the error page instead of redirecting", %{
+      conn: conn,
+      client: client
+    } do
+      params =
+        authorize_params(client, %{"client_id" => Ecto.UUID.generate()})
+        |> Map.put("decision", "deny")
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      assert html_response(conn, 400) =~ "not recognized"
+    end
+
+    test "a request without client_id or redirect_uri is an error page", %{conn: conn} do
+      assert conn |> get(~p"/oauth/authorize") |> html_response(400) =~ "not recognized"
+      assert conn |> post(~p"/oauth/authorize", %{}) |> html_response(400) =~ "not recognized"
+    end
+
+    test "approve with a broken PKCE challenge redirects with invalid_request", %{
+      conn: conn,
+      client: client,
+      org: org
+    } do
+      before = code_count()
+
+      params =
+        authorize_params(client, %{"code_challenge" => "short"})
+        |> Map.merge(%{"decision" => "approve", "organization_id" => org.id})
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      query = URI.decode_query(URI.parse(redirected_to(conn)).query)
+      assert query["error"] == "invalid_request"
+      assert query["state"] == "xyz"
+      assert code_count() == before
+    end
+
+    test "approve for another resource than this server's MCP URL is refused", %{
+      conn: conn,
+      client: client,
+      org: org
+    } do
+      before = code_count()
+
+      params =
+        authorize_params(client, %{"resource" => "https://other.example/mcp"})
+        |> Map.merge(%{"decision" => "approve", "organization_id" => org.id})
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      assert URI.decode_query(URI.parse(redirected_to(conn)).query)["error"] == "invalid_request"
+      assert code_count() == before
+    end
+
+    test "a response_type other than code is invalid_request", %{conn: conn, client: client} do
+      conn =
+        get(conn, ~p"/oauth/authorize?#{authorize_params(client, %{"response_type" => "token"})}")
+
+      assert redirected_to(conn) =~ @redirect
+      assert URI.decode_query(URI.parse(redirected_to(conn)).query)["error"] == "invalid_request"
+    end
+
+    test "approve with an unknown scope is invalid_scope, not a code", %{
+      conn: conn,
+      client: client,
+      org: org
+    } do
+      before = code_count()
+
+      params =
+        authorize_params(client, %{"scope" => "mcp:admin"})
+        |> Map.merge(%{"decision" => "approve", "organization_id" => org.id})
+
+      conn = post(conn, ~p"/oauth/authorize", params)
+
+      assert URI.decode_query(URI.parse(redirected_to(conn)).query)["error"] == "invalid_scope"
+      assert code_count() == before
+    end
+  end
+
+  test "consent for a loopback client on a custom port widens form-action to that exact origin",
+       %{conn: conn} do
+    {:ok, local} =
+      OAuth.register_client(%{
+        "client_name" => "CLI",
+        "redirect_uris" => ["http://localhost/callback"]
+      })
+
+    redirect = "http://localhost:3118/callback"
+
+    conn =
+      get(conn, ~p"/oauth/authorize?#{authorize_params(local, %{"redirect_uri" => redirect})}")
+
+    html = html_response(conn, 200)
+    [csp] = get_resp_header(conn, "content-security-policy")
+
+    assert csp =~ "form-action 'self' http://localhost:3118"
+    refute csp =~ "http://localhost:3118/"
+    assert html =~ "local address on your computer"
+  end
 end

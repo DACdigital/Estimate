@@ -8,4 +8,10 @@ defmodule EstimateWeb.HealthControllerTest do
     assert is_binary(revision)
     assert revision != ""
   end
+
+  test "readiness reports a reachable database", %{conn: conn} do
+    conn = get(conn, ~p"/readyz")
+
+    assert %{"status" => "ok", "checks" => %{"database" => "ok"}} = json_response(conn, 200)
+  end
 end

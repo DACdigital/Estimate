@@ -29,6 +29,7 @@ defmodule EstimateWeb.FormatHelpersTest do
       assert domain("") == nil
       assert domain("not a url") == nil
       assert domain("https://www.") == nil
+      assert domain("file:///tmp/notes") == nil
     end
   end
 end

@@ -152,4 +152,60 @@ defmodule EstimateWeb.SafeEventsTest do
 
     refute log =~ "str-value"
   end
+
+  test "ignore/4 logs non-binary param keys as inspected terms" do
+    log = capture_log(fn -> SafeEvents.ignore(__MODULE__, "x", %{atom_key: 1}, socket()) end)
+
+    assert log =~ "keys=[\":atom_key\"]"
+  end
+
+  describe "@before_compile hook (modules compiled at runtime so the macro itself runs)" do
+    test "wraps a module's own handle_event/3: a head mismatch is ignored, a match still runs" do
+      wrapped = Module.concat(EstimateWeb, SafeEventsRuntimeWrapped)
+
+      compile_with_hook(wrapped, """
+      def handle_event("known", %{"id" => id}, socket), do: {:reply, id, socket}
+      """)
+
+      sock = socket()
+
+      assert {:reply, 7, ^sock} =
+               wrapped.handle_event("known", %{"id" => 7}, sock)
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, ^sock} =
+                   wrapped.handle_event("nope", %{a: 1}, sock)
+        end)
+
+      assert log =~ "SafeEventsRuntimeWrapped ignored unhandled event \"nope\""
+    end
+
+    test "gives a module without handle_event/3 a fallback that ignores every event" do
+      bare = Module.concat(EstimateWeb, SafeEventsRuntimeBare)
+      compile_with_hook(bare, "")
+
+      sock = socket()
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, ^sock} =
+                   bare.handle_event("any", %{"x" => 1}, sock)
+        end)
+
+      assert log =~ "SafeEventsRuntimeBare ignored unhandled event \"any\": no handler"
+    end
+  end
+
+  defp compile_with_hook(name, body) do
+    Code.eval_string("""
+    defmodule #{inspect(name)} do
+      @behaviour Phoenix.LiveComponent
+      @before_compile EstimateWeb.SafeEvents
+      #{body}
+    end
+    """)
+
+    :ok
+  end
 end

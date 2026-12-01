@@ -127,12 +127,17 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
              )
 
       assert html =~ "Current"
+      assert has_element?(lv, "#estimation-current-#{current.id}")
+      refute has_element?(lv, "#estimation-current-#{other.id}")
 
       lv
       |> element(~s(button[phx-click=set_current_estimation][phx-value-id="#{other.id}"]))
       |> render_click()
 
       # marker moved
+      assert has_element?(lv, "#estimation-current-#{other.id}")
+      refute has_element?(lv, "#estimation-current-#{current.id}")
+
       assert has_element?(
                lv,
                ~s(button[phx-click=set_current_estimation][phx-value-id="#{current.id}"])

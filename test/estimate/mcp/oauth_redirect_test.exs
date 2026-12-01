@@ -19,6 +19,12 @@ defmodule Estimate.MCP.OAuth.RedirectTest do
       refute Redirect.valid_for_registration?("https://")
     end
 
+    test "rejects a value that is not a string" do
+      for bad <- [nil, 42, ["https://claude.ai/cb"], %{}] do
+        refute Redirect.valid_for_registration?(bad)
+      end
+    end
+
     test "rejects query or fragment components (RFC 6749 §3.1.2 append safety)" do
       refute Redirect.valid_for_registration?("https://claude.ai/cb?x=1")
       refute Redirect.valid_for_registration?("http://localhost/cb#f")

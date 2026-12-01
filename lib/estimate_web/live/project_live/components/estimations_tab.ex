@@ -88,6 +88,7 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationsTab do
                 </button>
                 <span
                   :if={estimation.is_current}
+                  id={"estimation-current-#{estimation.id}"}
                   class="text-[10px] px-1.5 py-0.5 bg-success/10 text-success rounded font-medium"
                 >
                   Current
