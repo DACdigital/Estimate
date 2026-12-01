@@ -88,4 +88,24 @@ Migrations run automatically on pod boot via the image entrypoint
 (`bin/migrate_and_server` with `SKIP_RLS_ROLE=true` — see the [top-level README][repo-readme]
 for the RLS design).
 
+The chart sets no `strategy`, so Kubernetes uses a rolling update: the new pod
+migrates the database while the old one still serves traffic. A release whose
+migration changes row-level security needs the old pod stopped first (the
+[top-level README][repo-readme] names them under "Operational notes"):
+
+```bash
+kubectl scale deploy/estimate -n estimate --replicas=0
+helm upgrade estimate oci://registry-1.docker.io/dacinfomotion/estimate-chart \
+  --version <NEW-TAG> --reuse-values
+```
+
+## Scaling: keep `replicaCount: 1` unless clustering is set up
+
+The chart deploys **one** app pod and nothing in it configures Erlang
+clustering. With more than one pod and no cluster, live co-editing, the
+"access changed" push and closing a user's tabs on log-out / password change
+silently stop working across pods, and rate limits apply per pod. Setting
+`DNS_CLUSTER_QUERY` alone is not enough. The full checklist is in the
+[top-level README][repo-readme], section "Before adding a second replica".
+
 [repo-readme]: https://github.com/DACdigital/Estimate/blob/main/README.md

@@ -5,6 +5,12 @@ This is a web application written using the Phoenix web framework.
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues
 - Use the already included and available `:req` (`Req`) library for HTTP requests, **avoid** `:httpoison`, `:tesla`, and `:httpc`. Req is included by default and is the preferred HTTP client for Phoenix apps
 
+### Deployment assumption: ONE replica
+
+- The application is deployed and verified as a **single pod**. Estimator live sync, the "access changed" push (`Estimate.AccessEvents`), and closing LiveViews on log-out / password change all travel over `Phoenix.PubSub` and reach other pods only inside an Erlang cluster, which is **not configured** (it needs more than `DNS_CLUSTER_QUERY`). Rate limits (`Estimate.RateLimit`) and MCP sessions are in-memory, per pod.
+- **Before** proposing or making any change that raises `replicaCount` / `replicas`, adds an autoscaler, or assumes several nodes: read README → "Before adding a second replica" and tell the user what has to be set up first. Never raise the replica count as a side effect of another change.
+- When you add anything that keeps state in memory (ETS, a GenServer, `:persistent_term`) or relies on `Phoenix.PubSub` / `Endpoint.broadcast`, add it to that README section in the same change.
+
 ### Phoenix v1.8 guidelines
 
 - **Always** begin your LiveView templates with `<Layouts.app flash={@flash} ...>` which wraps all inner content

@@ -11,6 +11,13 @@
 
 # ------------------------------------------------------------- helm-framework
 
+# KEEP AT 1 unless Erlang clustering is set up first. With more than one pod
+# and no cluster, live co-editing, the "access changed" push and closing a
+# user's tabs on log-out / password change silently stop working across pods,
+# and rate limits apply per pod. Setting DNS_CLUSTER_QUERY alone is NOT enough
+# (also needed: a headless Service, RELEASE_DISTRIBUTION=name,
+# RELEASE_NODE=estimate@<pod-ip>, a shared RELEASE_COOKIE).
+# Checklist: README.md in the repository root → "Before adding a second replica".
 replicaCount: 1
 
 # Deterministic naming so the app Secret and Postgres Service names in

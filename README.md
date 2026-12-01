@@ -292,7 +292,7 @@ Runtime config follows the standard Phoenix split: compile-time in `config/*.exs
 | `PORT` | all | no | Default `4000` |
 | `POOL_SIZE` | prod | no | Default `20` |
 | `ECTO_IPV6` | prod | no | `true` → IPv6 DB socket |
-| `DNS_CLUSTER_QUERY` | prod | no | Headless-service DNS for Erlang clustering |
+| `DNS_CLUSTER_QUERY` | prod | no | Headless-service DNS for Erlang clustering. Needed with more than one pod, and **not sufficient alone** — see "Before adding a second replica" |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | all | no | Enables Google sign-in when both set |
 | `DATABASE_ROLE_PASSWORD` | migrations | no | Password set on `estimate_app` at `CREATE ROLE` time (first migration only). `estimate_app` is only ever reached via `SET ROLE` on a connection already authenticated as the `DATABASE_URL` role, so nothing connects with it; optionally have a DBA run `ALTER ROLE estimate_app NOLOGIN` (needs `CREATEROLE` + `ADMIN OPTION` on PG16+, so it is not done by a migration). `bin/migrate` runs as the `DATABASE_URL` role — the **database owner**, no superuser needed — never as `estimate_app`; that's what `SKIP_RLS_ROLE=true` in `migrate_and_server` ensures. |
 | `SKIP_RLS_ROLE` | ops | no | Skips `SET ROLE` on connect — used by the release migration wrapper |
@@ -377,7 +377,7 @@ The index is a rebuildable cache. A release has no Mix, so on a running node use
 
 ### Kubernetes
 
-The app is cluster-ready: stateless nodes, DB-backed sessions, WebSockets pinned per-connection (no sticky sessions needed), and optional Erlang clustering via `dns_cluster`.
+The app is built to scale out (stateless nodes, DB-backed sessions, WebSockets pinned per-connection, no sticky sessions needed), but **today it is deployed and verified as ONE replica** (production: one pod, confirmed 2026-12-01). Several things only work across pods once the pods form an Erlang cluster, and setting `DNS_CLUSTER_QUERY` alone does not form one. **Read [Before adding a second replica](#before-adding-a-second-replica) before raising `replicas` / `replicaCount` or adding an autoscaler.**
 
 ```yaml
 apiVersion: apps/v1
@@ -385,7 +385,7 @@ kind: Deployment
 metadata:
   name: estimate
 spec:
-  replicas: 2
+  replicas: 1   # more than one: see "Before adding a second replica" below
   selector: { matchLabels: { app: estimate } }
   template:
     metadata: { labels: { app: estimate } }
@@ -405,7 +405,7 @@ spec:
 
 Operational notes:
 
-- **Clustering** — set `DNS_CLUSTER_QUERY` to a headless Service (`estimate.default.svc.cluster.local`) and PubSub broadcasts flow across pods, so two users on different replicas still co-edit in real time. Without it, run one replica or pin estimation traffic.
+- **Clustering** — required as soon as there is more than one pod; see [Before adding a second replica](#before-adding-a-second-replica).
 - **Pool sizing** — `POOL_SIZE ≈ total desired DB connections ÷ replicas`.
 - **TLS** — `force_ssl` expects an `x-forwarded-proto`-setting ingress; `/health*` paths are exempt so plain-HTTP probes work.
 - **Database TLS** — not enabled yet on the Repo (tracked in `runtime.exs`); terminate inside a trusted network or enable `ssl:` when your Postgres has certs.
@@ -413,11 +413,59 @@ Operational notes:
 - **Organization SMTP** — the relay's certificate and host name are verified against the system trust store (`:public_key.cacerts_get/0`); a relay that fails verification is a delivery error ("The mail server's certificate could not be verified"), and there is no per-organization switch to skip it. Port 465 uses implicit TLS, every other port uses STARTTLS (required). The relay is contacted by the configured host name itself — no MX lookup. Before this release organization SMTP could not complete a TLS handshake on this runtime (OTP's `verify_peer` default with no trust store handed over: every connection failed closed); this was reproduced with a real handshake against a public relay. A relay with a self-signed or mismatched certificate cannot send until it is fixed.
 - **Lock order** — transactions that lock several rows take them in one order: join-request rows → membership rows → project-collaborator rows; project row → its estimation rows; every multi-row lock `ORDER BY id`. Invite acceptance locks the user's pending join requests before it inserts the membership (as `approve_join_request/2` does), and `restore_estimation/1` locks the project before the estimation (as `delete_project/1`'s cascade goes). Tests pin the statement order through Repo query telemetry.
 - **Deploy: Recreate rollout for the join-requests migration** — after `JoinRequestsRls` has run, pods of the previous release can neither read nor write join requests (they do not run requester-side statements outside RLS). Stop the old pods before the new ones start (Kubernetes `strategy: Recreate`, or scale to zero): with a rolling rollout, users on the old pods would get errors on join-request pages until they are replaced. Pre-deploy check: `SELECT tableowner FROM pg_tables WHERE tablename = 'join_requests'` must be the application's login role (the owner of the other tables). After the migration `join_requests` is an RLS table, and `Repo.without_rls/1` asserts that the login role owns every RLS table.
-- **Several pods need clustering** — with more than one pod, set `DNS_CLUSTER_QUERY`. Without it "access changed" pushes and estimator live sync reach only tabs connected to the same pod (the per-event access check still protects every action).
 - **Migrations run as the database owner, not a superuser** — the `DATABASE_URL` role must own the database (and therefore every table it creates). `Repo.without_rls/1` relies on that ownership to bypass RLS and asserts it at runtime, so pointing `DATABASE_URL` at a role that does *not* own the tables makes every `without_rls` call raise. Pre-deploy check: `psql "$DATABASE_URL" -tAc "select bool_and(pg_has_role(current_user, relowner, 'USAGE')) from pg_class where relrowsecurity"` must print `t`. Never `FORCE ROW LEVEL SECURITY` on app tables. If a migration fails, `migrate_and_server` exits non-zero (`set -e`) and the pod crash-loops instead of serving a half-migrated schema.
 - **Integrity migration locks** — `TightenIntegrityConstraints` takes short `ACCESS EXCLUSIVE` locks per table while adding `NOT NULL`/FK constraints. Fine at current scale; at a much larger table size, split it into `ADD CONSTRAINT ... NOT VALID` followed by a separate `VALIDATE CONSTRAINT` to avoid a long-held lock during validation.
 - **Rate limiting is per-node, in-memory ETS state** (`Estimate.RateLimit`): with more than one replica each pod enforces its own limits independently, and all counters reset on every deploy. The TOTP replay guard is DB-backed (`users.totp_last_used_at` + `NimbleTOTP` `:since`), so it is consistent across replicas and survives deploys; the in-memory rate limits remain per-node.
 - **CSP is enforced**; flip `CSP_REPORT_ONLY=true` and restart if a page breaks; add hosts to the policy in `EstimateWeb.Plugs.ContentSecurityPolicy`.
+
+### Before adding a second replica
+
+The application currently runs as **one pod**. With one pod everything below works by itself. With two or more, the pods must form an Erlang cluster first — otherwise the features in the table silently stop working across pods. Nothing fails loudly: there is no error, things just do not arrive.
+
+**What depends on the cluster** (all of it travels over `Phoenix.PubSub`, which only reaches other pods inside a cluster):
+
+| Feature | Without a cluster, with several pods |
+|---|---|
+| Estimator live co-editing | Two people on different pods do not see each other's edits until they reload |
+| "Access changed" push (role, membership or project-role change reloads the user's open tabs) | The tab on another pod is not reloaded. Every click and navigation is still checked against the database, so nobody can *act* on an old role — but a removed member who only *watches* an open estimator keeps seeing edits made through their pod until they click |
+| Closing a user's open tabs on log-out and on password change | Tabs connected to another pod stay open until their next request (the session token is deleted, so they cannot reconnect or act) |
+
+**What a cluster needs** — all four, `DNS_CLUSTER_QUERY` alone does nothing useful:
+
+1. A **headless Service** (`clusterIP: None`) selecting the app pods, and `DNS_CLUSTER_QUERY` set to its DNS name (e.g. `estimate-headless.<namespace>.svc.cluster.local`).
+2. **Long node names with the pod IP.** `dns_cluster` connects to `<basename>@<pod-ip>`; a release started with the defaults is named `estimate@<hostname>` with short names and will never be found. Set on the container:
+
+   ```yaml
+   - name: POD_IP
+     valueFrom: { fieldRef: { fieldPath: status.podIP } }
+   - name: RELEASE_DISTRIBUTION
+     value: "name"
+   - name: RELEASE_NODE
+     value: "estimate@$(POD_IP)"
+   ```
+
+   (There is no `rel/env.sh.eex` in this repository; the release scripts read these variables from the environment.)
+3. **The same cookie on every pod.** The cookie is generated when the image is built, so pods of the same image share it, but pods of two different images (during a rollout) do not. To make it stable, set `RELEASE_COOKIE` from a Secret.
+4. **Network**: pods must reach each other on EPMD (4369) and the distribution port range; check NetworkPolicies.
+
+Verify after the change — every pod must list the others:
+
+```bash
+kubectl exec deploy/estimate -- bin/estimate rpc "IO.inspect(Node.list())"
+```
+
+An empty list (`[]`) with more than one pod means the cluster did not form. When `DNS_CLUSTER_QUERY` is set but the node was not started with long names, `dns_cluster` logs a warning at boot that names the two `RELEASE_*` variables.
+
+**Other things that change with more than one pod**
+
+- **Rate limits are per pod** (`Estimate.RateLimit`, in-memory): login, 2FA attempts (shared by the login step and "turn 2FA off"), OAuth. With N pods an attacker gets up to N times the configured attempts. Lower the limits or move the limiter to a shared backend before scaling.
+- **MCP sessions live in the pod that created them** (in-memory registry of `anubis_mcp`). With `anubis_mcp` 1.9.x a request that lands on another pod gets a fresh session; from 1.13 on it answers 404 instead — one more reason the upgrade is a deliberate step.
+- **Database connections**: `POOL_SIZE` × pods must stay below the database's connection limit.
+- **Deploys**: every pod runs migrations at start (serialised by Ecto's migration lock). Releases whose migration changes row-level security (see the deploy notes above) need the old pods stopped first — `strategy: Recreate` or scale to zero — with any number of replicas.
+- **Periodic jobs** (`Estimate.MCP.OAuth.Janitor`) run on every pod.
+- The OpenRouter model-list cache is per pod (harmless, public data).
+
+If you add a feature that keeps state in memory (ETS, a GenServer, `:persistent_term`) or relies on `Phoenix.PubSub` or `Endpoint.broadcast`, add it to this section.
 
 ### Health endpoints
 
