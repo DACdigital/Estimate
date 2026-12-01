@@ -196,7 +196,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
 
       {:ok,
        socket
-       |> LiveAccess.track_project(project_id)
+       |> LiveAccess.track_project(project_id, collaborator)
        |> assign(:page_title, "Estimator - #{estimation.name}")
        |> assign(:active_tab, :projects)
        |> assign(:customer, project.customer)

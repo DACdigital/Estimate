@@ -203,25 +203,54 @@ defmodule EstimateWeb.LiveAccessTest do
     end
   end
 
-  describe "track_project/2" do
+  describe "track_project/3" do
     setup :setup_org
 
-    test "stores the project id and the user's collaborator role in the snapshot", %{
+    defp bare_socket(user, org, org_role) do
+      %Phoenix.LiveView.Socket{
+        assigns: %{__changed__: %{}, current_user: user, org_id: org.id},
+        private: %{live_access: {org_role, nil}}
+      }
+    end
+
+    test "stores the project id and the given collaborator's role, keeping the org role", %{
       org: org,
       owner: owner
     } do
       %{user: user} = add_member(org, "member")
       project = project_fixture(customer_fixture(org), owner)
-      {:ok, _} = Portfolio.add_collaborator(project.id, user.id, "editor")
+      {:ok, collab} = Portfolio.add_collaborator(project.id, user.id, "editor")
 
-      socket = %Phoenix.LiveView.Socket{
-        assigns: %{__changed__: %{}, current_user: user, org_id: org.id}
-      }
-
-      tracked = EstimateWeb.LiveAccess.track_project(socket, project.id)
+      tracked =
+        EstimateWeb.LiveAccess.track_project(bare_socket(user, org, "member"), project.id, collab)
 
       assert tracked.private.live_access == {"member", "editor"}
       assert tracked.private.live_access_project_id == project.id
+    end
+
+    test "a nil collaborator is stored as no project role", %{org: org, owner: owner} do
+      %{user: user} = add_member(org, "admin")
+      project = project_fixture(customer_fixture(org), owner)
+
+      tracked =
+        EstimateWeb.LiveAccess.track_project(bare_socket(user, org, "admin"), project.id, nil)
+
+      assert tracked.private.live_access == {"admin", nil}
+    end
+
+    test "stores the role it was given even when the database says otherwise; the first event reloads",
+         %{org: org, owner: owner} do
+      %{user: user} = add_member(org, "member")
+      project = project_fixture(customer_fixture(org), owner)
+      {:ok, collab} = Portfolio.add_collaborator(project.id, user.id, "editor")
+      # the page read the "editor" row, then the database changed
+      {:ok, _} = Portfolio.update_collaborator_role(collab, "viewer")
+
+      tracked =
+        EstimateWeb.LiveAccess.track_project(bare_socket(user, org, "member"), project.id, collab)
+
+      assert tracked.private.live_access == {"member", "editor"}
+      assert Organizations.live_access(user.id, org.id, project.id) == {"member", "viewer"}
     end
   end
 

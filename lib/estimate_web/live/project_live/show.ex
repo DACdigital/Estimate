@@ -224,7 +224,7 @@ defmodule EstimateWeb.ProjectLive.Show do
      |> assign(:permanently_deleting, nil)
      |> assign(:estimation_templates, estimation_templates)
      |> EstimationModal.init_modal_assigns(project, role_templates, estimation_templates)
-     |> LiveAccess.track_project(id)
+     |> LiveAccess.track_project(id, current_collaborator)
      |> init_permissions(current_collaborator, socket.assigns.current_membership)
      |> init_collaborator_assigns()
      |> init_json_assigns()}

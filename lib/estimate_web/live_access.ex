@@ -12,7 +12,7 @@ defmodule EstimateWeb.LiveAccess do
   decides what the user may now see.
 
   Attached from `EstimateWeb.OrgAuth`. A page that keeps a project-role flag
-  calls `track_project/2` where it reads the collaborator.
+  calls `track_project/3` with the collaborator it read.
 
   Cost: one indexed query per event (`Organizations.live_access/3`).
 
@@ -37,12 +37,22 @@ defmodule EstimateWeb.LiveAccess do
     |> attach_hook(:live_access_params, :handle_params, &on_params/3)
   end
 
-  @doc "Registers the project whose collaborator role the page keeps, and refreshes the snapshot."
-  @spec track_project(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def track_project(socket, project_id) do
+  @doc """
+  Registers the project whose collaborator role the page keeps.
+
+  `collaborator` is the row the page ALREADY read and derived its permission
+  flags from (or `nil`); its role goes into the snapshot without a re-query, so
+  the snapshot can never be newer than the flags. The organization half of the
+  snapshot is kept as `attach/1` took it.
+  """
+  @spec track_project(Phoenix.LiveView.Socket.t(), String.t(), struct() | nil) ::
+          Phoenix.LiveView.Socket.t()
+  def track_project(socket, project_id, collaborator) do
+    {org_role, _} = socket.private.live_access
+
     socket
     |> put_private(:live_access_project_id, project_id)
-    |> refresh()
+    |> put_private(:live_access, {org_role, collaborator && collaborator.role})
   end
 
   @doc "Re-reads the live access and stores it as the new snapshot."

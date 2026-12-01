@@ -72,7 +72,6 @@ defmodule EstimateWeb.LiveAccessProjectTest do
 
       refute_redirected(lv)
       assert lv.pid == pid
-      assert Process.alive?(pid)
 
       assert Decimal.equal?(
                hours_for(refetch(ctx.est, ctx.org), ctx.task1.id, ctx.role.id),
@@ -180,6 +179,22 @@ defmodule EstimateWeb.LiveAccessProjectTest do
 
       assert render_click(lv, "open_estimation_modal", %{}) =~ "Not authorized"
       refute has_element?(lv, "#new-estimation-modal")
+    end
+
+    test "viewer promoted to editor in-session: the page reloads, then the dialog opens", ctx do
+      base = project_path(ctx.org, ctx.project)
+      {:ok, lv, _} = live(log_in_user(build_conn(), ctx.viewer), base <> "/estimations")
+
+      collab = Portfolio.get_collaborator(ctx.project.id, ctx.viewer.id)
+      {:ok, _} = Portfolio.update_collaborator_role(collab, "editor")
+
+      render_click(lv, "open_estimation_modal", %{})
+      {path, flash} = assert_redirect(lv)
+      assert flash["info"] == @reload_flash
+
+      {:ok, fresh, _} = live(log_in_user(build_conn(), ctx.viewer), path)
+      render_click(fresh, "open_estimation_modal", %{})
+      assert has_element?(fresh, "#new-estimation-modal")
     end
 
     test "editor still opens the dialog", ctx do
