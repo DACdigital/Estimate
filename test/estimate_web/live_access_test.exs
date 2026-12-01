@@ -204,6 +204,27 @@ defmodule EstimateWeb.LiveAccessTest do
       refute_redirected(view)
       assert :sys.get_state(view.pid).socket.assigns.current_tab == :members
     end
+
+    test "ownership transfer: a demotion of the former owner behind the page's back reloads", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{membership: target} = add_member(org, "member")
+
+      {:ok, view, _} = live(log_in_user(conn, owner), members_path(org))
+      render_click(view, "confirm_transfer_ownership", %{"id" => target.id})
+      render_click(view, "transfer_ownership", %{})
+
+      former = Repo.get_by!(Membership, user_id: owner.id, organization_id: org.id)
+      set_role_silently(former, "member")
+
+      render_click(view, "switch_tab", %{"tab" => "invites"})
+
+      {path, flash} = assert_redirect(view)
+      assert path == members_path(org)
+      assert flash["info"] == @reload_flash
+    end
   end
 
   describe "pushed access changes (no client event)" do
@@ -376,6 +397,30 @@ defmodule EstimateWeb.LiveAccessTest do
 
       assert tracked.private.live_access == {"member", "editor"}
       assert Organizations.live_access(user.id, org.id, project.id) == {"member", "viewer"}
+    end
+  end
+
+  describe "track_membership/2" do
+    setup :setup_org
+
+    test "stores the given membership's role even when the database says otherwise", %{org: org} do
+      %{user: user, membership: membership} = add_member(org, "admin")
+      set_role_silently(membership, "member")
+
+      tracked =
+        EstimateWeb.LiveAccess.track_membership(bare_socket(user, org, "owner"), membership)
+
+      assert tracked.private.live_access == {"admin", nil}
+      assert Organizations.live_access(user.id, org.id) == {"member", nil}
+    end
+
+    test "keeps the project half of the snapshot", %{org: org} do
+      %{user: user, membership: membership} = add_member(org, "admin")
+      socket = %{bare_socket(user, org, "owner") | private: %{live_access: {"owner", "editor"}}}
+
+      tracked = EstimateWeb.LiveAccess.track_membership(socket, membership)
+
+      assert tracked.private.live_access == {"admin", "editor"}
     end
   end
 

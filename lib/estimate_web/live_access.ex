@@ -71,9 +71,18 @@ defmodule EstimateWeb.LiveAccess do
     |> put_private(:live_access, {org_role, collaborator && collaborator.role})
   end
 
-  @doc "Re-reads the live access and stores it as the new snapshot."
-  @spec refresh(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def refresh(socket), do: put_private(socket, :live_access, read_live(socket))
+  @doc """
+  Stores the organization role of `membership` in the snapshot, without a query.
+
+  `membership` is the row the page ALREADY holds and derives its flags from;
+  the project half of the snapshot is kept.
+  """
+  @spec track_membership(Phoenix.LiveView.Socket.t(), Estimate.Accounts.Membership.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def track_membership(socket, %Estimate.Accounts.Membership{} = membership) do
+    {_, project_role} = socket.private.live_access
+    put_private(socket, :live_access, {membership.role, project_role})
+  end
 
   defp on_event(_event, _params, socket), do: verify(socket)
 
