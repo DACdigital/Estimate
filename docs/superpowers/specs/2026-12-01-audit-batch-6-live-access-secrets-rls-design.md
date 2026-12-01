@@ -134,3 +134,66 @@ Things most likely to go wrong for a real user, each needs a test:
 ## Left to the builder
 
 Function and file names not fixed above, the shape of the readiness seam, the exact `ssl` options (from the installed `gen_smtp` / OTP documentation), how `LiveAccess` stores its snapshot (private assign vs. process state), and the order of tasks inside each sub-batch.
+
+## As built
+
+**Task 1 — live organization role.** `EstimateWeb.LiveAccess` is attached from `OrgAuth` and compares the live organization role (`Organizations.live_access/3`, one query) with the copy taken at mount before every LiveView event and live navigation; on a difference the event is dropped and the page reloads with "Your access has changed — the page was reloaded.". A removed member ends at the usual not-a-member redirect. The ownership transfer refreshes the acting tab's own snapshot. One existing test changed: a removed member clicking "leave" is now reloaded out of the page instead of seeing "Could not leave organization". 2285 tests, coverage 98.17%.
+
+**Task 2 — project role, viewers, estimator cost.** Project and estimator pages track the collaborator role they already read for their permission flags (`LiveAccess.track_project/3`, no second query). A viewer can no longer open the new-estimation dialog, by URL or by a forged event (flash "Not authorized"). The estimator handled 50 consecutive events by an unchanged editor in the same LiveView process; the benchmark stayed within noise (24 → 26 ms per cell edit). 2296 tests, coverage 98.18%.
+
+**Task 3 — pushing changes, password change.** Role, membership and collaborator changes are broadcast after commit (`"user_access:<user_id>"`, `{:access_changed, user_id}`) and run the same comparison in open tabs. The search box (a LiveComponent, outside the hooks) checks the live role itself and asks its LiveView to reload on a mismatch. Changing or resetting a password closes every open LiveView of the user; the acting tab is closed only after its own reply, so it still shows "Password updated — please sign in again". 2325 tests, coverage 98.17%.
+
+**Task 4 — removing stored secrets.** An admin can remove the stored AI key and the SMTP password ("API key removed", "SMTP password removed"). The secrets are read from the database at the moment of use, the mailer refuses to connect without a password, and pages that were open at the time of removal behave as "not configured" (invite by mail shows its existing mail-error message, AI enhance shows "AI not configured"). 2343 tests, coverage 98.18%.
+
+**Task 5 — two-factor and readiness.** A backup code works when the stored TOTP secret cannot be decrypted (and only a valid unused backup code is accepted then). `/readyz` answers 503 on an error result, a checkout timeout or a dropped connection. The switch between authenticator and backup code on the login page is client-side only, with an absolute (idempotent) command per button and focus on the right input. 2352 tests, coverage 98.19%.
+
+**Task 6 — SMTP certificate verification.** Organization SMTP verifies the relay's certificate chain and host name against the system trust store, on STARTTLS and on implicit TLS (port 465); a rejected certificate is a delivery error ("The mail server's certificate could not be verified"). Port 465 uses implicit TLS and every other port STARTTLS; the relay is contacted by its configured host (no MX lookup). Proven with real handshakes against local servers (self-signed refused; a certificate from an injected test CA accepted). 2368 tests, coverage 98.20%.
+
+**Task 7 — join-request RLS.** `join_requests` has row-level security with one admins-of-the-organization policy; admin-side functions run in the organization context, requester-side functions in `Repo.without_rls/1` with the user id and organization id fixed in the statement. The Members page does not show or load the tab for non-admins. `JoinRequestLive.New` asks for its own request only. `join_requests` left the exempt list of `priv/ci/prod_shape_check.exs`; the check gained probes in the request shape (29 checks pass; removing the policy, or the admin-side wrappers, makes it fail). A demoted admin's approve answers "not pending" and writes nothing. 2390 tests, coverage 98.20%.
+
+**Task 8 — lock order, documentation.** The rule is now: join-request rows → membership rows → project-collaborator rows; project row → its estimation rows; every multi-row lock `ORDER BY id`. Invite acceptance locks the user's pending join requests (in `Repo.without_rls/1`, both ids fixed in the statement) before it inserts the membership; `restore_estimation/1` locks the project row before the estimation row. The audit of `Estimations` and `Portfolio` found no other transaction that locks or updates an estimation row and later locks the project row. A restore whose project was deleted meanwhile answers `{:error, :not_found}` (the estimation is gone with the project); the separate `:project_not_found` answer of the restore is gone. The order tests run through Repo query telemetry; the invite one runs in the request shape and checks that the lock statement actually returned the pending row. README and this section written. 2396 tests, coverage 98.22%.
+
+### Deviations from the design
+
+- The role check is one lifecycle hook for every organization-scoped LiveView, not a re-read inside `require_admin`: owner checks, project gates, the estimator's edit flag and every admin flag were mount-time copies too. Cost: one indexed query per LiveView event.
+- Project-collaborator role staleness (estimator edit rights, project page gates) is covered by the same hook.
+- Pushing changes to open tabs is included (best effort); the per-event check is the guarantee.
+- Changing a password also closes the user's open LiveViews (a finding of this batch, not in the approved list). The acting tab is closed after its reply, not before it.
+- Join requests are visible and writable by admins only (owner's decision), replacing the first design where members could still read the list; the Members page hides and does not query the tab for non-admins.
+- The search box gets its own live check, because LiveComponent events bypass LiveView hooks.
+- On admin-only pages, a demoted admin's forged "remove" event is dropped by the live check (reload and flash) instead of answering "Not authorized"; the secret stays stored either way.
+- Removing a secret must revoke it everywhere: every use re-reads the secret from the database instead of the mount-time organization struct.
+- The 2FA login page keeps no server-side mode; the switch is client-side only.
+- Organization SMTP relays are contacted by their configured host (`no_mx_lookups`): a submission relay is addressed by host name, MX records are for inbound mail. An organization that entered a bare mail domain instead of its relay host stops sending.
+- There is no per-organization switch to skip certificate verification; a relay with a self-signed or mismatched certificate cannot send until it is fixed.
+- The fix for [B40] also covers "turn 2FA off" in account settings.
+- Project deletion and membership inserts (invite acceptance, approval) do not broadcast; the per-event check covers both. A passive viewer of a deleted project sees a stale page until the next click, with no data newer than the deletion.
+- The lock step in invite acceptance runs outside RLS (ids fixed in the statement), because the accepting user is not a member yet and under the admins-only policy a plain lock would lock nothing.
+
+### Found along the way
+
+- [F1] Before this batch no organization SMTP relay could complete a TLS handshake on this runtime: OTP verifies peers by default and gen_smtp hands over no trust store, so every connection failed closed. Confirmed with a real handshake against a public relay (old options failed on ports 587 and 465, new options succeed, a wrong host name is refused). Organization invitations and test e-mails by mail were failing wherever production runs on this OTP.
+- [F2] On port 465 the old options (`ssl: true` together with a mandatory STARTTLS) could never work; port 465 now uses implicit TLS with STARTTLS switched off.
+- [F3] gen_smtp drops the TLS error on STARTTLS; certificate rejection is therefore reported by the verification callback.
+- [N1] On the customers index page, a forged `validate` event with no customer open raises (`CRM.change_customer(nil, _)`); it only affects the forger's own LiveView.
+- [N2] The disable-2FA form in account settings has no attempt limit (only the login path is rate limited).
+- [N3] `Repo.without_rls/1` inside an open transaction hides the real error when its statement fails in the database (the cleanup `SET ROLE` raises on the aborted transaction). Reachable in `register_user_and_request_join/2` only if the organization is deleted between page load and submit; it crashed before as well.
+- [N4] The accounts test "approve of an already-member does not reset their existing 2FA deadline" cannot fail: it enables 2FA through a changeset that does not cast the flag.
+- The first `handle_params` after mount skips the live query by design; a role change between the organization hook's read and that call is caught by the next event.
+- `lv:clear-flash` (LiveView-internal event) is not covered by the event hook; harmless.
+- Project-page tests send `validate` events that may not exist on that page (same class as [N1]).
+- Project creation does not broadcast; the creator's own tabs are unaffected.
+- The AI settings page decides to fetch the key balance from its struct and reads the key afterwards; a removal in between would send an empty bearer token (no secret is used). A nil guard is missing.
+- The `WHERE version` guard in the lazy re-encryption is only reachable in a true read-then-write race (no deterministic test).
+- The Members, Email and AI pages' own "configured" display flags come from the mount-time struct (display only; every use re-reads).
+- The forged-event test of the 2FA page asserts LiveView's "unhandled event" log text.
+- The SMTP rejection drain runs only on the error branch, and `:smtp_cacerts` with an unexpected value raises (test-only seam). The error flash is "Email failed: " plus a lowercase description, while the certificate message is capitalised.
+- A promoted member's join-request list is empty until the page reloads (the push reloads it).
+- The `capture_sql` test helper is duplicated in about ten test files.
+- The shared test database now carries the join-requests migration; checkouts without the new code fail their app-role join-request tests until they have it.
+
+### Not done
+
+- `anubis_mcp` 1.14 upgrade: held deliberately. 1.13+ answers 404 for an unknown session, so every connected client must re-initialize after a deploy; that needs a reconnect check with real claude.ai and Claude Code clients against a deployed instance.
+- The follow-ups listed under "Found along the way": a rate limit for the disable-2FA form [N2], the error masking in `without_rls` inside a transaction [N3], the vacuous 2FA-deadline test [N4], the nil guard in the AI balance fetch.
+- Mail features stay parked.
