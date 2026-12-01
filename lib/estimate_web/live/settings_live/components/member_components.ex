@@ -298,12 +298,12 @@ defmodule EstimateWeb.SettingsLive.Components.MemberComponents do
     """
   end
 
+  # Rendered for organization admins only (Settings -> Members).
   attr :join_requests, :list, required: true
-  attr :is_admin, :boolean, required: true
 
   def join_requests_tab(assigns) do
     ~H"""
-    <div class="bg-base-100 border border-base-300 rounded-xl overflow-hidden">
+    <div id="join-requests-list" class="bg-base-100 border border-base-300 rounded-xl overflow-hidden">
       <%= if @join_requests == [] do %>
         <div class="px-6 py-12 text-center">
           <p class="text-sm text-base-content/60">No pending join requests</p>
@@ -311,6 +311,7 @@ defmodule EstimateWeb.SettingsLive.Components.MemberComponents do
       <% else %>
         <div
           :for={request <- @join_requests}
+          id={"join-request-#{request.id}"}
           class="px-6 py-4 flex items-center justify-between border-b border-base-content/10 last:border-b-0"
         >
           <div class="flex items-center gap-3">
@@ -327,7 +328,7 @@ defmodule EstimateWeb.SettingsLive.Components.MemberComponents do
               </p>
             </div>
           </div>
-          <div :if={@is_admin} class="flex items-center gap-2">
+          <div class="flex items-center gap-2">
             <button
               phx-click="approve_request"
               phx-value-id={request.id}

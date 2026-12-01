@@ -748,25 +748,28 @@ defmodule Estimate.Organizations do
         role: invite.role
       })
     end)
-    |> Ecto.Multi.update_all(
-      :resolve_join_requests,
-      fn %{check_invite: user} ->
-        from(jr in JoinRequest,
-          where:
-            jr.user_id == ^user.id and jr.organization_id == ^invite.organization_id and
-              jr.status == "pending"
-        )
-      end,
+    |> Ecto.Multi.run(:resolve_join_requests, fn _repo, %{check_invite: user} ->
       # An admin's invite is a pre-approval: resolve any pending join request
       # so it can't linger and make approve_join_request collide with the
-      # membership created here.
-      set: [
-        status: "approved",
-        reviewed_by_id: invite.invited_by_id,
-        reviewed_at: DateTime.utc_now() |> DateTime.truncate(:second),
-        updated_at: DateTime.utc_now() |> DateTime.truncate(:second)
-      ]
-    )
+      # membership created here. Requester side: the accepting user has no
+      # organization context, so it runs past RLS with both ids fixed.
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      {count, _} =
+        Repo.without_rls(fn ->
+          Repo.update_all(
+            pending_join_requests_query(user.id, invite.organization_id),
+            set: [
+              status: "approved",
+              reviewed_by_id: invite.invited_by_id,
+              reviewed_at: now,
+              updated_at: now
+            ]
+          )
+        end)
+
+      {:ok, count}
+    end)
   end
 
   def accept_invite(%Invite{} = invite, %{id: _, email: _} = user) do
@@ -828,25 +831,52 @@ defmodule Estimate.Organizations do
   end
 
   ## Join Requests
+  #
+  # join_requests has one RLS policy: admins of the current organization only
+  # (read and write). Admin-side functions run in the organization context
+  # (Repo.ensure_org_context/1), so the database enforces the organization and
+  # the live admin role. Requester-side functions run for a user who is not a
+  # member yet (no organization context exists for them): Repo.without_rls/1
+  # with the user id and organization id fixed in the statement.
 
+  @doc "Requester side: files `user_id`'s pending request to join `org_id`."
   def create_join_request(user_id, org_id) do
-    %JoinRequest{}
-    |> JoinRequest.changeset(%{user_id: user_id, organization_id: org_id})
-    |> Repo.insert()
+    changeset =
+      JoinRequest.changeset(%JoinRequest{}, %{user_id: user_id, organization_id: org_id})
+
+    Repo.without_rls(fn -> Repo.insert(changeset) end)
   end
 
-  @doc "Builds an unsaved JoinRequest changeset (for composing into a Multi)."
-  def build_join_request(user_id, org_id) do
-    JoinRequest.changeset(%JoinRequest{}, %{user_id: user_id, organization_id: org_id})
+  @doc "Requester side: `user_id`'s pending request to join `org_id`, or `nil` (also for a malformed id)."
+  def get_pending_join_request(user_id, org_id) do
+    with {:ok, user_id} <- Ecto.UUID.cast(user_id),
+         {:ok, org_id} <- Ecto.UUID.cast(org_id) do
+      Repo.without_rls(fn -> Repo.one(pending_join_requests_query(user_id, org_id)) end)
+    else
+      :error -> nil
+    end
+  end
+
+  defp pending_join_requests_query(user_id, org_id) do
+    from(jr in JoinRequest,
+      where: jr.user_id == ^user_id and jr.organization_id == ^org_id and jr.status == "pending"
+    )
   end
 
   @doc """
   Approves a pending join request. The row is re-read under lock first (before
   anything else is touched), so a struct read before another admin approved or
   rejected the request, or before it was deleted, cannot be approved a second
-  time: answers `{:error, :not_pending}`.
+  time: answers `{:error, :not_pending}`. Admin side: in the organization
+  context the lock finds no row unless the caller is a live admin of the
+  request's organization, so a caller demoted (or of another organization)
+  gets the same `{:error, :not_pending}` and nothing is written.
   """
   def approve_join_request(%JoinRequest{id: id}, reviewer_id) do
+    Repo.ensure_org_context(fn -> do_approve_join_request(id, reviewer_id) end)
+  end
+
+  defp do_approve_join_request(id, reviewer_id) do
     Ecto.Multi.new()
     |> Ecto.Multi.run(:locked_request, fn _repo, _ ->
       case lock_pending_join_request(id) do
@@ -904,36 +934,49 @@ defmodule Estimate.Organizations do
   @doc """
   Rejects a pending join request. The row is re-read under lock, so a struct
   read before another admin approved/rejected it (or before it was deleted)
-  cannot overwrite that outcome: answers `{:error, :not_pending}`.
+  cannot overwrite that outcome: answers `{:error, :not_pending}` — as it does
+  for a caller who is not a live admin of the request's organization.
   """
   def reject_join_request(%JoinRequest{id: id}, reviewer_id) do
-    Repo.transaction(fn ->
-      locked = lock_pending_join_request(id)
+    Repo.ensure_org_context(fn ->
+      Repo.transaction(fn ->
+        locked = lock_pending_join_request(id)
 
-      with %JoinRequest{} <- locked,
-           {:ok, rejected} <-
-             locked |> JoinRequest.review_changeset("rejected", reviewer_id) |> Repo.update() do
-        rejected
-      else
-        nil -> Repo.rollback(:not_pending)
-        {:error, changeset} -> Repo.rollback(changeset)
-      end
+        with %JoinRequest{} <- locked,
+             {:ok, rejected} <-
+               locked |> JoinRequest.review_changeset("rejected", reviewer_id) |> Repo.update() do
+          rejected
+        else
+          nil -> Repo.rollback(:not_pending)
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
     end)
   end
 
+  @doc "Admin side: the organization's pending requests, requesters preloaded."
   def list_pending_join_requests(org_id) do
-    from(jr in JoinRequest,
-      where: jr.organization_id == ^org_id and jr.status == "pending",
-      preload: [:user]
-    )
-    |> Repo.all()
+    Repo.ensure_org_context(fn ->
+      from(jr in JoinRequest,
+        where: jr.organization_id == ^org_id and jr.status == "pending",
+        preload: [:user]
+      )
+      |> Repo.all()
+    end)
   end
 
-  @doc "The organization's join request with this id, or `nil` (unknown, foreign or malformed id)."
+  @doc """
+  Admin side: the organization's join request with this id, or `nil` (unknown,
+  foreign or malformed id, or the caller is not an admin of the organization).
+  """
   def get_join_request(id, org_id) do
     case Ecto.UUID.cast(id) do
       {:ok, uuid} ->
-        Repo.one(from(jr in JoinRequest, where: jr.id == ^uuid and jr.organization_id == ^org_id))
+        Repo.ensure_org_context(fn ->
+          Repo.one(
+            from(jr in JoinRequest, where: jr.id == ^uuid and jr.organization_id == ^org_id)
+          )
+        end)
 
       :error ->
         nil
@@ -941,7 +984,9 @@ defmodule Estimate.Organizations do
   end
 
   def get_join_request!(id, org_id) do
-    from(jr in JoinRequest, where: jr.id == ^id and jr.organization_id == ^org_id)
-    |> Repo.one!()
+    Repo.ensure_org_context(fn ->
+      from(jr in JoinRequest, where: jr.id == ^id and jr.organization_id == ^org_id)
+      |> Repo.one!()
+    end)
   end
 end

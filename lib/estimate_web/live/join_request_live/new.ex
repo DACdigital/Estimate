@@ -110,8 +110,7 @@ defmodule EstimateWeb.JoinRequestLive.New do
 
       pending_request =
         if organization && !already_member do
-          Organizations.list_pending_join_requests(org_id)
-          |> Enum.find(&(&1.user_id == user.id))
+          Organizations.get_pending_join_request(user.id, organization.id)
         end
 
       {:ok,

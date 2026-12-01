@@ -6,6 +6,7 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
 
   alias Estimate.Accounts
   alias Estimate.Organizations
+  alias Estimate.Repo
 
   @password "a_valid_password!"
 
@@ -59,6 +60,53 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
 
       assert html =~ "Could not submit join request"
       assert length(pending(org.id)) == 1
+    end
+
+    # Production shape: the connection runs as estimate_app (RLS in force) and
+    # the requester has no organization context (not a member yet).
+    test "under RLS a pending request shows the notice; only the user's own request is read",
+         %{conn: conn, org: org} do
+      user = user_fixture()
+      {:ok, _} = Organizations.create_join_request(user.id, org.id)
+      # someone else's pending request in the same organization
+      {:ok, _} = Organizations.create_join_request(user_fixture().id, org.id)
+      conn = log_in_user(conn, user)
+      Repo.assume_app_role()
+
+      {statements, {lv, html}} =
+        capture_sql(fn ->
+          {:ok, lv, html} = live(conn, ~p"/organizations/#{org.id}/join")
+          {lv, html}
+        end)
+
+      assert html =~ "pending approval"
+      refute has_element?(lv, ~s(button[phx-click="request_join"]))
+
+      join_request_reads =
+        for {pid, sql, params} <- statements,
+            pid in [self(), lv.pid],
+            sql =~ ~s("join_requests"),
+            do: {sql, params}
+
+      assert join_request_reads != []
+
+      for {sql, params} <- join_request_reads do
+        assert user.id in params and org.id in params,
+               "join_requests read without the user's and org's ids: #{sql}"
+      end
+    end
+
+    test "under RLS requesting access creates the request and shows the notice",
+         %{conn: conn, org: org} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      Repo.assume_app_role()
+
+      {:ok, lv, _} = live(conn, ~p"/organizations/#{org.id}/join")
+      html = lv |> element("button", "Request to Join") |> render_click()
+
+      assert html =~ "Join request submitted!"
+      assert %{status: "pending"} = Organizations.get_pending_join_request(user.id, org.id)
     end
 
     test "an existing member is told so, gets a link into the org and no request button",
@@ -121,6 +169,20 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
       refute Organizations.get_user_membership(user.id, org.id)
     end
 
+    test "under RLS registering creates the user with a pending request",
+         %{conn: conn, org: org} do
+      Repo.assume_app_role()
+      {:ok, lv, _} = live(conn, ~p"/organizations/#{org.id}/join")
+
+      lv
+      |> join_form(%{name: "Joiner", email: "joiner-rls@example.com", password: @password})
+      |> render_submit()
+
+      assert_redirect(lv, ~p"/users/log_in")
+      user = Accounts.get_user_by_email("joiner-rls@example.com")
+      assert %{status: "pending"} = Organizations.get_pending_join_request(user.id, org.id)
+    end
+
     test "invalid fields are shown on change and on submit; nothing is created",
          %{conn: conn, org: org} do
       {:ok, lv, _} = live(conn, ~p"/organizations/#{org.id}/join")
@@ -168,6 +230,39 @@ defmodule EstimateWeb.JoinRequestLive.NewTest do
 
       assert html =~ "Organization Not Found"
       refute has_element?(lv, "#registration_form")
+    end
+  end
+
+  # async test: the handler is global, so each statement carries the pid that
+  # ran it and the test keeps only its own processes' statements.
+  defp capture_sql(fun) do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:estimate, :repo, :query],
+      fn _event, _measurements, meta, _config ->
+        send(test_pid, {:sql, self(), meta.query, Map.get(meta, :cast_params, meta.params)})
+      end,
+      nil
+    )
+
+    result =
+      try do
+        fun.()
+      after
+        :telemetry.detach(handler_id)
+      end
+
+    {drain_sql([]), result}
+  end
+
+  defp drain_sql(acc) do
+    receive do
+      {:sql, pid, sql, params} -> drain_sql([{pid, sql, params} | acc])
+    after
+      0 -> Enum.reverse(acc)
     end
   end
 end

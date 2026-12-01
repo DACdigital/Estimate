@@ -323,13 +323,48 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
       assert html =~ "This request was already handled"
     end
 
-    test "a member sees the requests but no Approve/Reject buttons", %{org: org} do
-      lv = member_view(org)
-      html = open_tab(lv, "requests")
+    test "an admin sees the tab with its count badge and the list", %{org: org, request: request} do
+      lv = member_view(org, "admin")
 
-      assert html =~ "Reggie Requester"
-      refute has_element?(lv, "button[phx-click=approve_request]")
-      refute has_element?(lv, "button[phx-click=reject_request]")
+      assert has_element?(lv, "#members-tab-requests")
+      assert has_element?(lv, "#join-requests-count", "1")
+
+      open_tab(lv, "requests")
+      assert has_element?(lv, "#join-requests-list #join-request-#{request.id}")
+      assert has_element?(lv, "#join-request-#{request.id}", "Reggie Requester")
+    end
+
+    test "a plain member gets no join-requests tab, badge or list", %{org: org} do
+      lv = member_view(org)
+
+      refute has_element?(lv, "#members-tab-requests")
+      refute has_element?(lv, "button[phx-value-tab=requests]")
+      refute has_element?(lv, "#join-requests-count")
+
+      # a forged tab switch does not open the list either
+      render_click(lv, "switch_tab", %{"tab" => "requests"})
+      refute has_element?(lv, "#join-requests-list")
+      refute render(lv) =~ "Reggie Requester"
+    end
+
+    test "a plain member's page load issues no join_requests query", %{org: org} do
+      %{user: user} = add_member(org)
+      conn = log_in_user(build_conn(), user)
+
+      statements = capture_sql(fn -> {:ok, _lv, _} = live(conn, members_path(org)) end)
+
+      assert Enum.any?(statements, &(&1 =~ ~s(FROM "memberships")))
+      refute Enum.any?(statements, &(&1 =~ "join_requests"))
+    end
+
+    test "an admin's page load does query join_requests (the probe above is not vacuous)",
+         %{org: org} do
+      %{user: user} = add_member(org, "admin")
+      conn = log_in_user(build_conn(), user)
+
+      statements = capture_sql(fn -> {:ok, _lv, _} = live(conn, members_path(org)) end)
+
+      assert Enum.any?(statements, &(&1 =~ ~s(FROM "join_requests")))
     end
 
     test "a member's forged approve does not create a membership", %{
@@ -503,6 +538,35 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
       assert %Membership{role: "owner"} = Organizations.get_user_membership(target.id, org.id)
       assert Organizations.count_owners(org.id) == 1
       assert has_element?(lv, "#member-#{target_m.id}")
+    end
+  end
+
+  # async: false module, so a global telemetry handler sees only this test's queries.
+  defp capture_sql(fun) do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:estimate, :repo, :query],
+      fn _event, _measurements, %{query: sql}, _config -> send(test_pid, {:sql, sql}) end,
+      nil
+    )
+
+    try do
+      fun.()
+    after
+      :telemetry.detach(handler_id)
+    end
+
+    drain_sql([])
+  end
+
+  defp drain_sql(acc) do
+    receive do
+      {:sql, sql} -> drain_sql([sql | acc])
+    after
+      0 -> Enum.reverse(acc)
     end
   end
 end

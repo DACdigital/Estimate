@@ -96,8 +96,8 @@ defmodule Estimate.Accounts do
   def register_user_and_request_join(user_attrs, org_id) do
     Ecto.Multi.new()
     |> Ecto.Multi.insert(:user, User.registration_changeset(%User{}, user_attrs))
-    |> Ecto.Multi.insert(:join_request, fn %{user: user} ->
-      Estimate.Organizations.build_join_request(user.id, org_id)
+    |> Ecto.Multi.run(:join_request, fn _repo, %{user: user} ->
+      Estimate.Organizations.create_join_request(user.id, org_id)
     end)
     |> Repo.transaction()
     |> case do

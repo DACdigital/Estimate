@@ -58,6 +58,8 @@ defmodule EstimateWeb.SettingsLive.Members do
             </span>
           </button>
           <button
+            :if={@is_admin}
+            id="members-tab-requests"
             phx-click="switch_tab"
             phx-value-tab="requests"
             class={[
@@ -70,6 +72,7 @@ defmodule EstimateWeb.SettingsLive.Members do
             Join Requests
             <span
               :if={@join_requests != []}
+              id="join-requests-count"
               class="ml-2 px-1.5 py-0.5 text-xs bg-warning/10 text-warning rounded"
             >
               {length(@join_requests)}
@@ -86,9 +89,8 @@ defmodule EstimateWeb.SettingsLive.Members do
       />
       <.invitations_tab :if={@current_tab == :invites} invites={@invites} is_admin={@is_admin} />
       <.join_requests_tab
-        :if={@current_tab == :requests}
+        :if={@is_admin and @current_tab == :requests}
         join_requests={@join_requests}
-        is_admin={@is_admin}
       />
       <.confirm_modal
         :if={@removing_member && @sole_owned_projects == []}
@@ -153,7 +155,10 @@ defmodule EstimateWeb.SettingsLive.Members do
        current_tab: :members,
        members: Organizations.list_organization_members(org_id),
        invites: Organizations.list_organization_invites(org_id),
-       join_requests: Organizations.list_pending_join_requests(org_id),
+       # Pending join requests are for admins only (RLS enforces it too); a
+       # plain member's page does not query them at all.
+       join_requests:
+         if(is_admin, do: Organizations.list_pending_join_requests(org_id), else: []),
        canceling_invite: nil,
        disabling_2fa_user: nil,
        transferring_to: nil,

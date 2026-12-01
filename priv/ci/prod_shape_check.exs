@@ -9,6 +9,7 @@
 import Ecto.Query
 
 alias Estimate.{Accounts, CRM, Organizations, Portfolio, Repo, Search}
+alias Estimate.Accounts.JoinRequest
 alias Estimate.Portfolio.Project
 alias Estimate.Search.SearchIndex
 
@@ -174,6 +175,152 @@ Process.delete(:rls_user_id)
 Process.delete(:rls_ctx)
 expect.("no org context sees no projects", [], Repo.all(Project))
 
+# --- join_requests: admins of the current organization only --------------------
+# Requester-side functions run for a non-member (no org context at all): they
+# must still work, past RLS, with their own ids fixed in the statement.
+no_context = fn fun ->
+  Process.delete(:rls_org_id)
+  Process.delete(:rls_user_id)
+  Process.delete(:rls_ctx)
+  fun.()
+end
+
+# The request shape for admin-side context functions: ids only in the process
+# dictionary (as OrgAuth leaves them), NO surrounding ensure_org_context — the
+# function must set the database context itself, or the probe fails.
+in_request = fn %{org: org, user: user}, fun ->
+  Process.delete(:rls_ctx)
+  Repo.put_org_id(org.id)
+  Repo.put_user_id(user.id)
+  fun.()
+end
+
+register = fn tag ->
+  {:ok, user} =
+    Accounts.register_user(%{
+      email: "#{tag}-#{suffix}@prodshape.invalid",
+      name: "Requester #{tag}",
+      password: "prodshape-pw-#{suffix}"
+    })
+
+  user
+end
+
+requester = register.("requester")
+invitee = register.("invitee")
+
+{:ok, request} =
+  no_context.(fn -> Organizations.create_join_request(requester.id, a.org.id) end)
+
+{:ok, invitee_request} =
+  no_context.(fn -> Organizations.create_join_request(invitee.id, a.org.id) end)
+
+expect.(
+  "requester (no org context) finds their own pending request",
+  request.id,
+  no_context.(fn -> Organizations.get_pending_join_request(requester.id, a.org.id) end).id
+)
+
+expect.(
+  "no org context sees no join_requests rows",
+  [],
+  no_context.(fn -> JoinRequest |> Repo.all() |> Enum.map(& &1.id) end)
+)
+
+expect.(
+  "org A admin lists A's pending join requests",
+  Enum.sort([request.id, invitee_request.id]),
+  in_request.(a, fn ->
+    a.org.id |> Organizations.list_pending_join_requests() |> Enum.map(& &1.id) |> Enum.sort()
+  end)
+)
+
+expect.(
+  "org A plain member sees no join_requests rows",
+  [],
+  as.(a_plain, fn -> JoinRequest |> Repo.all() |> Enum.map(& &1.id) end)
+)
+
+expect.(
+  "org A plain member's UPDATE of a join request changes 0 rows",
+  0,
+  as.(a_plain, fn ->
+    {count, _} =
+      Repo.update_all(from(j in JoinRequest, where: j.id == ^request.id),
+        set: [status: "approved"]
+      )
+
+    count
+  end)
+)
+
+expect.(
+  "org B admin sees no join_requests rows",
+  [],
+  as.(b, fn -> JoinRequest |> Repo.all() |> Enum.map(& &1.id) end)
+)
+
+expect.(
+  "org B admin cannot fetch A's join request by id",
+  nil,
+  in_request.(b, fn -> Organizations.get_join_request(request.id, a.org.id) end)
+)
+
+expect.(
+  "org A admin rejects the request",
+  "rejected",
+  in_request.(a, fn ->
+    case Organizations.reject_join_request(request, a.user.id) do
+      {:ok, rejected} -> rejected.status
+      other -> other
+    end
+  end)
+)
+
+approvee = register.("approvee")
+
+{:ok, approvee_request} =
+  no_context.(fn -> Organizations.create_join_request(approvee.id, a.org.id) end)
+
+expect.(
+  "org A admin approves a request",
+  :ok,
+  in_request.(a, fn ->
+    case Organizations.approve_join_request(approvee_request, a.user.id) do
+      {:ok, %{membership: _}} -> :ok
+      other -> other
+    end
+  end)
+)
+
+expect.(
+  "the approved request is stored as approved",
+  "approved",
+  as.(a, fn -> Repo.get(JoinRequest, approvee_request.id).status end)
+)
+
+expect.(
+  "the approved requester is a member of org A",
+  "member",
+  no_context.(fn ->
+    case Organizations.get_user_membership(approvee.id, a.org.id) do
+      nil -> nil
+      membership -> membership.role
+    end
+  end)
+)
+
+{:ok, invite} =
+  Organizations.create_invite(a.org.id, %{email: invitee.email, role: "member"}, a.user.id)
+
+{:ok, _} = no_context.(fn -> Organizations.accept_invite(invite, invitee) end)
+
+expect.(
+  "accepting an invite (no org context) resolves the invitee's pending request",
+  "approved",
+  as.(a, fn -> Repo.get(JoinRequest, invitee_request.id).status end)
+)
+
 # --- Whole-schema guard: every organization_id table must have RLS ----------
 # Isolation above is probed on `projects` only; this catalog check covers the rest.
 # Allowlist = tables the schema deliberately leaves without RLS.
@@ -183,13 +330,7 @@ rls_exempt = %{
   "memberships" => "cross-org auth flows (listing my organizations)",
   # RLS removed on purpose in migration 20260211080345: cross-org auth flows
   # (accepting an invite by token).
-  "invites" => "cross-org auth flows (accepting an invite by token)",
-  # Created by a signed-in non-member (no org context exists for the requester);
-  # reads go through Organizations functions scoped by organization id and review
-  # actions are admin-gated in SettingsLive.Members.JoinRequests. Never had RLS
-  # (migration 20240101000005).
-  "join_requests" =>
-    "requester is not yet a member; access gated in Organizations + admin LiveView"
+  "invites" => "cross-org auth flows (accepting an invite by token)"
 }
 
 %{rows: org_tables} =

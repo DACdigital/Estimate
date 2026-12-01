@@ -14,11 +14,17 @@
 #   - search_index follows project access: a plain member of an org who
 #     collaborates on nothing reads no project/estimation rows (raw query, RLS
 #     only), while the org owner reads the project row the app indexed.
+#   - join_requests is admins-of-the-current-organization only: an org admin
+#     lists and rejects a request; a plain member reads none and updates 0 rows;
+#     another org's admin and a connection without org context read none; the
+#     requester-side functions (create, find my pending request, resolve it on
+#     invite acceptance) still work for a non-member without org context.
 # - a catalog guard: every table in schema public with an organization_id column
 #   has row-level security enabled, except an explicit, reasoned allowlist
-#   (memberships, invites, join_requests) in prod_shape_check.exs.
-# What it does NOT prove: isolation is actually probed on `projects` only; for
-# other tables the guard proves RLS is enabled, not that each policy is correct.
+#   (memberships, invites) in prod_shape_check.exs.
+# What it does NOT prove: isolation is probed on `projects`, `search_index` and
+# `join_requests` only; for other tables the guard proves RLS is enabled, not
+# that each policy is correct.
 #
 # Env (optional):
 #   PRODSHAPE_ADMIN_URL  superuser URL, default ecto://postgres:postgres@localhost:5499/postgres
