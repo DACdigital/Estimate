@@ -47,6 +47,7 @@ defmodule EstimateWeb.OrgAuth do
             |> assign(:current_membership, membership)
             |> assign(:org_id, org_id)
             |> maybe_assign_2fa_deadline(membership, user)
+            |> EstimateWeb.LiveAccess.attach()
 
           if enforcement_blocks?(membership, user) do
             socket =

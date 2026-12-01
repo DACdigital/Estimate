@@ -41,6 +41,38 @@ defmodule Estimate.Organizations do
     end
   end
 
+  @doc """
+  The user's current access, read live in ONE query: `{organization_role,
+  project_role}`.
+
+  `organization_role` is `nil` when the user is not a member (then
+  `project_role` is `nil` too). `project_role` is the user's collaborator role
+  on `project_id`, or `nil` when no project is given or they are not a
+  collaborator. `memberships` and `project_collaborators` have no row-level
+  security, so no organization context is needed.
+  """
+  def live_access(user_id, org_id, project_id \\ nil)
+
+  def live_access(user_id, org_id, nil) do
+    from(m in Membership,
+      where: m.user_id == ^user_id and m.organization_id == ^org_id,
+      select: {m.role, nil}
+    )
+    |> run_live_access()
+  end
+
+  def live_access(user_id, org_id, project_id) do
+    from(m in Membership,
+      left_join: c in ProjectCollaborator,
+      on: c.project_id == ^project_id and c.user_id == m.user_id,
+      where: m.user_id == ^user_id and m.organization_id == ^org_id,
+      select: {m.role, c.role}
+    )
+    |> run_live_access()
+  end
+
+  defp run_live_access(query), do: Repo.one(query) || {nil, nil}
+
   def create_organization(attrs) do
     %Organization{}
     |> Organization.changeset(attrs)

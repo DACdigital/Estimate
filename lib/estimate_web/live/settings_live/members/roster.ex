@@ -84,6 +84,7 @@ defmodule EstimateWeb.SettingsLive.Members.Roster do
                |> assign(:transferring_to, nil)
                |> assign(:current_membership, me)
                |> assign(:is_admin, true)
+               |> EstimateWeb.LiveAccess.refresh()
                |> assign(:members, Organizations.list_organization_members(socket.assigns.org_id))}
 
             {:error, _} ->

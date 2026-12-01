@@ -263,9 +263,10 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
       assert Organizations.get_user_membership(member.id, org.id)
     end
 
-    test "a member who was already removed gets the generic error and stays on the page", %{
-      org: org
-    } do
+    test "a member who was already removed is reloaded out of the page instead of leaving again",
+         %{
+           org: org
+         } do
       %{member_conn: member_conn, membership: membership} = member_conn(org)
       {:ok, lv, _} = live(member_conn, settings_path(org))
       render_click(lv, "confirm_leave", %{})
@@ -273,10 +274,11 @@ defmodule EstimateWeb.SettingsLive.IndexTest do
       # an admin removes them while the page is open
       {:ok, _} = Organizations.delete_membership(membership)
 
-      html = render_click(lv, "leave_organization", %{})
+      render_click(lv, "leave_organization", %{})
 
-      assert html =~ "Could not leave organization"
-      refute has_element?(lv, "#leave-org-modal")
+      {path, flash} = assert_redirect(lv)
+      assert path == settings_path(org)
+      assert flash["info"] == "Your access has changed — the page was reloaded."
     end
   end
 end
