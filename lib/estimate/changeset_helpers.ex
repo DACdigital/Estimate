@@ -56,7 +56,7 @@ defmodule Estimate.ChangesetHelpers do
   """
   @spec validate_column_length(Ecto.Changeset.t(), [atom()]) :: Ecto.Changeset.t()
   def validate_column_length(changeset, fields) when is_list(fields) do
-    Enum.reduce(fields, changeset, &validate_length(&2, &1, max: @column_max))
+    Enum.reduce(fields, changeset, &validate_length(&2, &1, max: @column_max, count: :codepoints))
   end
 
   @doc """
@@ -79,6 +79,6 @@ defmodule Estimate.ChangesetHelpers do
   def validate_name(changeset, max) when is_integer(max) and max > 0 do
     changeset
     |> validate_required([:name])
-    |> validate_length(:name, min: 1, max: max)
+    |> validate_length(:name, min: 1, max: max, count: :codepoints)
   end
 end

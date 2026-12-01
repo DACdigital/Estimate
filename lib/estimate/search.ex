@@ -293,7 +293,35 @@ defmodule Estimate.Search do
   # title and subtitle are varchar(255); an estimation's subtitle joins two names of
   # up to 200 characters each, so cut (by grapheme) instead of failing the index write.
   defp fit_column(nil), do: nil
-  defp fit_column(text), do: String.slice(text, 0, @column_max)
+
+  defp fit_column(text) do
+    text = normalise(text)
+
+    if codepoint_length(text) <= @column_max,
+      do: text,
+      else: take_codepoints(String.graphemes(text), @column_max, [])
+  end
+
+  # Whole graphemes while the running code-point count stays within `left`, so the
+  # cut never leaves a dangling combining mark.
+  defp take_codepoints([], _left, acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
+
+  defp take_codepoints([grapheme | rest], left, acc) do
+    size = codepoint_length(grapheme)
+
+    if size > left,
+      do: acc |> Enum.reverse() |> IO.iodata_to_binary(),
+      else: take_codepoints(rest, left - size, [grapheme | acc])
+  end
+
+  defp codepoint_length(text), do: text |> String.to_charlist() |> length()
+
+  defp normalise(text) do
+    case :unicode.characters_to_nfc_binary(text) do
+      nfc when is_binary(nfc) -> nfc
+      _ -> text
+    end
+  end
 
   ## Bulk reindex
 

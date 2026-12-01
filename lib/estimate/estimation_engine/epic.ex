@@ -22,7 +22,7 @@ defmodule Estimate.EstimationEngine.Epic do
     epic
     |> cast(attrs, [:name, :description, :position, :estimation_id])
     |> validate_required([:name, :estimation_id])
-    |> validate_length(:name, min: 1, max: @max_name_length)
+    |> validate_length(:name, min: 1, max: @max_name_length, count: :codepoints)
   end
 
   @doc "Longest epic name the changesets accept, in characters."

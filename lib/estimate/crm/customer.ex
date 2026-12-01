@@ -34,7 +34,7 @@ defmodule Estimate.CRM.Customer do
     |> normalize_code(:country)
     |> validate_required([:key])
     |> validate_name(200)
-    |> validate_length(:key, min: 2, max: 20)
+    |> validate_length(:key, min: 2, max: 20, count: :codepoints)
     |> Estimate.ChangesetHelpers.validate_column_length([:website_url])
     |> validate_format(:country, ~r/^[A-Z]{2}$/,
       message: "must be 2-letter ISO code (e.g., US, DE)"

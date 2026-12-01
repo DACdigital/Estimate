@@ -29,7 +29,7 @@ defmodule Estimate.EstimationEngine.Estimation do
     estimation
     |> cast(attrs, [:name, :description, :currency_id, :project_id, :is_current])
     |> validate_required([:name, :project_id])
-    |> validate_length(:name, min: 1, max: @max_name_length)
+    |> validate_length(:name, min: 1, max: @max_name_length, count: :codepoints)
     |> ChangesetHelpers.validate_uuid(:currency_id)
     |> foreign_key_constraint(:currency_id)
     |> unique_current_constraint()

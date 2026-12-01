@@ -31,7 +31,7 @@ defmodule Estimate.Accounts.RoleTemplate do
     ])
     |> validate_required([:name, :abbreviation, :organization_id])
     |> Estimate.ChangesetHelpers.validate_column_length([:name])
-    |> validate_length(:abbreviation, min: 1, max: 5)
+    |> validate_length(:abbreviation, min: 1, max: 5, count: :codepoints)
     |> validate_number(:pm_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:qa_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:risk_buffer, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)

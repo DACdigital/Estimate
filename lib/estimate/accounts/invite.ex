@@ -27,6 +27,7 @@ defmodule Estimate.Accounts.Invite do
     |> cast(attrs, [:email, :role, :organization_id, :invited_by_id])
     |> validate_required([:email, :role, :organization_id])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/)
+    |> validate_length(:email, max: 160, count: :codepoints)
     |> validate_inclusion(:role, Membership.assignable_roles())
     |> put_token()
     |> put_expires_at()

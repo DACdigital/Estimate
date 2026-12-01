@@ -42,7 +42,7 @@ defmodule Estimate.Portfolio.Project do
     |> validate_required([:customer_id])
     |> validate_name(200)
     |> validate_inclusion(:status, @statuses)
-    |> validate_length(:key, min: 2, max: 10)
+    |> validate_length(:key, min: 2, max: 10, count: :codepoints)
     |> Estimate.ChangesetHelpers.validate_column_length([:repository_url])
     |> validate_format(:key, ~r/^[A-Z0-9]+$/,
       message: "must be uppercase letters and numbers only"

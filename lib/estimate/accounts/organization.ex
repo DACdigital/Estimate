@@ -54,7 +54,7 @@ defmodule Estimate.Accounts.Organization do
     organization
     |> cast(attrs, [:name])
     |> validate_required([:name])
-    |> validate_length(:name, min: 2, max: @name_max_length)
+    |> validate_length(:name, min: 2, max: @name_max_length, count: :codepoints)
   end
 
   def ai_settings_changeset(organization, attrs) do

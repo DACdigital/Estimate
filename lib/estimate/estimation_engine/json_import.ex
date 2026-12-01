@@ -124,7 +124,7 @@ defmodule Estimate.EstimationEngine.JsonImport do
   defp check_name(name, max, owner) do
     cond do
       String.trim(name) == "" -> {:error, "#{owner}: \"name\" must not be blank"}
-      String.length(name) > max -> {:error, "#{owner} name exceeds #{max} characters"}
+      codepoint_length(name) > max -> {:error, "#{owner} name exceeds #{max} characters"}
       true -> :ok
     end
   end
@@ -137,7 +137,7 @@ defmodule Estimate.EstimationEngine.JsonImport do
         :ok
 
       text when is_binary(text) ->
-        if String.length(text) > max,
+        if codepoint_length(text) > max,
           do: {:error, "#{subject(owner, key)} exceeds #{max} characters"},
           else: :ok
 
@@ -145,6 +145,9 @@ defmodule Estimate.EstimationEngine.JsonImport do
         {:error, not_a_string(owner, key)}
     end
   end
+
+  # Postgres counts code points, as do the changesets' limits.
+  defp codepoint_length(text), do: text |> String.to_charlist() |> length()
 
   defp subject(nil, key), do: "\"#{key}\""
   defp subject(owner, key), do: "#{owner} #{key}"

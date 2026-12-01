@@ -29,7 +29,7 @@ defmodule Estimate.Accounts.Currency do
       :organization_id
     ])
     |> validate_required([:code, :name, :symbol, :organization_id])
-    |> validate_length(:code, is: 3)
+    |> validate_length(:code, is: 3, count: :codepoints)
     |> Estimate.ChangesetHelpers.validate_column_length([:name, :symbol])
     |> validate_inclusion(:symbol_position, ["prefix", "suffix"])
     |> validate_number(:exchange_rate, greater_than: 0)

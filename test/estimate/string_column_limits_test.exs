@@ -122,7 +122,7 @@ defmodule Estimate.StringColumnLimitsTest do
       field = unquote(field)
 
       make =
-        if field == :smtp_from_email,
+        if unquote(field) == :smtp_from_email,
           do: fn n -> String.duplicate("a", n - 6) <> "@b.com" end,
           else: &text/1
 

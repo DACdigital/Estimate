@@ -39,7 +39,7 @@ defmodule Estimate.Accounts.User do
     |> cast(attrs, [:email, :name])
     |> validate_required([:email, :name])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "must have the @ sign and no spaces")
-    |> validate_length(:email, max: 160)
+    |> validate_length(:email, max: 160, count: :codepoints)
     |> unsafe_validate_unique(:email, Estimate.Repo)
     |> unique_constraint(:email)
     |> put_change(:confirmed_at, now)
@@ -57,7 +57,7 @@ defmodule Estimate.Accounts.User do
     changeset
     |> validate_required([:email])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "must have the @ sign and no spaces")
-    |> validate_length(:email, max: 160)
+    |> validate_length(:email, max: 160, count: :codepoints)
     |> maybe_validate_unique_email(opts)
   end
 
@@ -113,7 +113,7 @@ defmodule Estimate.Accounts.User do
     user
     |> cast(attrs, [:name])
     |> validate_required([:name])
-    |> validate_length(:name, max: 160)
+    |> validate_length(:name, max: 160, count: :codepoints)
   end
 
   def confirm_changeset(user) do

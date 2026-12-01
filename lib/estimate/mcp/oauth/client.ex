@@ -19,7 +19,7 @@ defmodule Estimate.MCP.OAuth.Client do
     |> cast(normalize(attrs), [:name, :redirect_uris])
     |> put_default_name()
     |> validate_required([:name, :redirect_uris])
-    |> validate_length(:name, max: 100)
+    |> validate_length(:name, max: 100, count: :codepoints)
     |> validate_length(:redirect_uris, min: 1, max: 5)
     |> validate_change(:redirect_uris, fn :redirect_uris, uris ->
       if Enum.all?(uris, &Redirect.valid_for_registration?/1),
@@ -30,11 +30,13 @@ defmodule Estimate.MCP.OAuth.Client do
     # oversized URI is rejected with a 422, not a Postgrex "value too long"
     # crash on insert.
     |> validate_change(:redirect_uris, fn :redirect_uris, uris ->
-      if Enum.all?(uris, &(String.length(&1) <= 255)),
+      if Enum.all?(uris, &(codepoint_length(&1) <= 255)),
         do: [],
         else: [redirect_uris: "URIs must be at most 255 characters"]
     end)
   end
+
+  defp codepoint_length(text), do: text |> String.to_charlist() |> length()
 
   # DCR (RFC 7591) JSON uses "client_name"; the schema field is :name.
   defp normalize(%{"client_name" => name} = attrs), do: Map.put(attrs, "name", name)
