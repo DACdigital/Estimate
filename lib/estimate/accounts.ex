@@ -466,15 +466,24 @@ defmodule Estimate.Accounts do
     end)
   end
 
-  def create_role_template_rate(template_id, currency_id, hourly_rate) do
+  @doc """
+  Creates a rate for a template in a currency. Both must belong to `org_id`,
+  otherwise `{:error, :not_found}` (a forged, foreign or malformed id answers like an
+  unknown one).
+  """
+  def create_role_template_rate(org_id, template_id, currency_id, hourly_rate) do
     Repo.ensure_org_context(fn ->
-      %RoleTemplateRate{}
-      |> RoleTemplateRate.changeset(%{
-        role_template_id: template_id,
-        currency_id: currency_id,
-        hourly_rate: hourly_rate
-      })
-      |> Repo.insert()
+      if get_role_template(template_id, org_id) && Currencies.get_currency(currency_id, org_id) do
+        %RoleTemplateRate{}
+        |> RoleTemplateRate.changeset(%{
+          role_template_id: template_id,
+          currency_id: currency_id,
+          hourly_rate: hourly_rate
+        })
+        |> Repo.insert()
+      else
+        {:error, :not_found}
+      end
     end)
   end
 

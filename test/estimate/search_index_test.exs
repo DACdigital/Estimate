@@ -493,6 +493,26 @@ defmodule Estimate.SearchIndexTest do
       assert index_rows(other) == []
     end
 
+    # A release node (`bin/estimate rpc "Estimate.Search.reindex_all()"`) has no request, no
+    # organization and the restricted role: the function itself must do the work as the owner.
+    test "works with no organization context under the restricted role, for one or all organizations",
+         %{org: org} do
+      customer_fixture(org, %{"name" => "Rpccustomer"})
+      %{user: other_owner, organization: other} = user_with_organization_fixture()
+      project_fixture(customer_fixture(other, %{"name" => "Rpcother"}), other_owner)
+      Repo.delete_all(SearchIndex)
+
+      Repo.assume_app_role()
+
+      assert Search.reindex_all(org.id) == :ok
+      assert Repo.without_rls(fn -> index_rows(org) end) == [{"customer", "Rpccustomer"}]
+      assert Repo.without_rls(fn -> index_rows(other) end) == []
+
+      assert Search.reindex_all() == :ok
+      assert [{"customer", "Rpcother"} | _] = Repo.without_rls(fn -> index_rows(other) end)
+      assert Repo.without_rls(fn -> index_rows(org) end) == [{"customer", "Rpccustomer"}]
+    end
+
     test "re-running it does not duplicate rows", %{org: org} do
       customer_fixture(org, %{"name" => "Idempotent"})
       assert Search.reindex_all(org.id) == :ok

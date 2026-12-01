@@ -29,6 +29,7 @@ defmodule Estimate.Accounts.RoleTemplate do
       :risk_buffer,
       :organization_id
     ])
+    |> Estimate.ChangesetHelpers.normalize_code(:abbreviation)
     |> validate_required([:name, :abbreviation, :organization_id])
     |> Estimate.ChangesetHelpers.validate_column_length([:name])
     |> validate_length(:abbreviation, min: 1, max: 5, count: :codepoints)
@@ -36,7 +37,6 @@ defmodule Estimate.Accounts.RoleTemplate do
     |> validate_number(:qa_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:risk_buffer, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> unique_constraint([:organization_id, :abbreviation])
-    |> update_change(:abbreviation, &String.upcase/1)
   end
 
   @default_templates [

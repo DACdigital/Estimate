@@ -30,6 +30,7 @@ defmodule Estimate.Portfolio.ProjectRole do
       :risk_buffer,
       :project_id
     ])
+    |> Estimate.ChangesetHelpers.normalize_code(:abbreviation)
     |> validate_required([:name, :abbreviation, :project_id])
     |> Estimate.ChangesetHelpers.validate_column_length([:name])
     |> validate_length(:abbreviation, min: 1, max: 5, count: :codepoints)
@@ -38,6 +39,5 @@ defmodule Estimate.Portfolio.ProjectRole do
     |> validate_number(:qa_overhead, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_number(:risk_buffer, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> unique_constraint([:project_id, :abbreviation])
-    |> update_change(:abbreviation, &String.upcase/1)
   end
 end

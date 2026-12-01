@@ -326,10 +326,25 @@ defmodule Estimate.Search do
   ## Bulk reindex
 
   @doc """
-  Reindexes all entities for an organization.
+  Reindexes all entities of every organization. Safe to call from a running release
+  node (it has no Mix): `bin/estimate rpc "Estimate.Search.reindex_all()"`.
+  """
+  def reindex_all do
+    org_ids =
+      Repo.without_rls(fn ->
+        Repo.all(from(o in Estimate.Accounts.Organization, select: o.id))
+      end)
+
+    Enum.each(org_ids, &reindex_all/1)
+  end
+
+  @doc """
+  Reindexes all entities for an organization. An operator operation, not a request:
+  it runs as the table owner (`Repo.without_rls/1`), since under the restricted
+  role without an organization context row-level security would hide every source row.
   """
   def reindex_all(org_id) do
-    Repo.ensure_org_context(fn ->
+    Repo.without_rls(fn ->
       reindex_customers(org_id)
       reindex_projects(org_id)
       reindex_estimations(org_id)

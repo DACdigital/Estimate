@@ -356,10 +356,14 @@ docker run --rm -e SKIP_RLS_ROLE=true -e DATABASE_URL=... -e SECRET_KEY_BASE=...
   estimate /app/bin/migrate
 ```
 
-`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The Docker Hub image `dacinfomotion/estimate` and the Helm chart published by GitHub Actions are published only after that run's CI job (lint, tests with the 97% coverage threshold, prod-shape database check) passed. The OAuth/MCP layer, authentication, encryption, authorization and search modules are held at 100% line coverage (any uncovered line is a macro-injected module line or a defensive clause with a stated reason). The GitLab pipeline that builds and deploys production does not run these gates.
+`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The Docker Hub image `dacinfomotion/estimate` and the Helm chart published by GitHub Actions are published only after that run's CI job (lint, tests with the 97% coverage threshold, prod-shape database check) passed. The OAuth/MCP layer, authentication, encryption, authorization and search modules were at 100% line coverage when the gate was introduced (only the global 97% threshold is enforced; `Estimate.Search` is at 98%, and any uncovered line is a macro-injected module line or a defensive clause with a stated reason). The GitLab pipeline that builds and deploys production does not run these gates.
 
 - If an advisory against a dependency is disclosed, `mix lint` (and therefore CI and image publishing) turns red on every branch until the dependency is upgraded. A temporary, reviewed exception is `mix deps.audit --ignore-advisory-ids <ID>` in the `lint` alias in `mix.exs`, with a comment stating the reason and the date.
 - A failed test job blocks image publishing; "Re-run failed jobs" in GitHub re-runs the test job and then the publish job.
+
+### Rebuilding the search index
+
+The index is a rebuildable cache. A release has no Mix, so on a running node use `bin/estimate rpc "Estimate.Search.reindex_all()"` (all organizations; `Estimate.Search.reindex_all(org_id)` for one). `mix search.reindex` is the dev/CI entry point and calls the same function. Run it once after deploying the `search_index_project_access` migration.
 
 ### Rotating the at-rest encryption key
 

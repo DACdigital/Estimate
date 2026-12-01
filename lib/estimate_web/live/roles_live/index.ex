@@ -435,7 +435,10 @@ defmodule EstimateWeb.RolesLive.Index do
           {:noreply, put_flash(socket, :error, "Currency not found")}
 
         _currency ->
-          finish_rate(socket, Accounts.create_role_template_rate(template_id, currency_id, rate))
+          finish_rate(
+            socket,
+            Accounts.create_role_template_rate(org_id, template_id, currency_id, rate)
+          )
       end
     end)
   end

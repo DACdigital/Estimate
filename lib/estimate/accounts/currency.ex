@@ -28,6 +28,7 @@ defmodule Estimate.Accounts.Currency do
       :is_main,
       :organization_id
     ])
+    |> Estimate.ChangesetHelpers.normalize_code(:code)
     |> validate_required([:code, :name, :symbol, :organization_id])
     |> validate_length(:code, is: 3, count: :codepoints)
     |> Estimate.ChangesetHelpers.validate_column_length([:name, :symbol])
@@ -35,7 +36,6 @@ defmodule Estimate.Accounts.Currency do
     |> validate_number(:exchange_rate, greater_than: 0)
     |> validate_main_currency_rate()
     |> unique_constraint([:organization_id, :code])
-    |> update_change(:code, &String.upcase/1)
   end
 
   @doc """

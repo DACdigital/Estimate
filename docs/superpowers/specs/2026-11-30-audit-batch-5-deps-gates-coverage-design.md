@@ -170,7 +170,7 @@ Domain
 - [B20] Lowercase customer country / project key rejected silently (validate before upcase, no field errors shown).
 - [B21] "New Project" link on the customer page ignored the customer.
 - [B23] [B25] Pasted JSON currency never selected; `parse_decimal/1` raised for a float.
-- [B26] `mix search.reindex` indexed nothing in production (no org context under RLS).
+- [B26] Search reindexing indexed nothing without an organization context under RLS: `Estimate.Search.reindex_all/1` now runs as the table owner itself and `reindex_all/0` covers every organization, so a release node can run `bin/estimate rpc "Estimate.Search.reindex_all()"` (the Mix task is a thin caller).
 - [B28] [B29] Empty customer id and forged non-UUID currency ids raised `CastError`.
 - [B30] `approve_join_request` checked status on a stale struct; now re-read `FOR UPDATE`. [B16] `reject_join_request` had no pending check.
 - Column limits: task / template-task / role / URL names and 12 more columns had no length cap matching `varchar(255)`; all limits now count code points like Postgres.
@@ -183,6 +183,8 @@ Web robustness
 - [B22] [B24] Viewer saw "Set current" buttons; cost breakdown showed "Base Cost - hours" for an estimation with no hours.
 - [B31] [B32] Trash actions gave a generic message for `:not_found`; customer "new" modal rendered for non-admins.
 - [B37] Compiler type warning in `string_column_limits_test.exs`.
+- [B38] 2FA page lost its "Verify" button after toggling between code and backup-code entry (the form's DOM id changed with the mode, so the skipped submit placeholder was never matched); both forms are now always rendered and a wrapper is hidden.
+- [B39] Removing a member who had just become owner from a stale Members page left the organization without an owner; `delete_membership/2` now re-checks the locked row (`:target_is_owner`).
 
 Open decision: [B6] a stored AI key or SMTP password can be overwritten but not removed from the app (the changeset `""` clauses are dead); either add an explicit "remove" action or delete the dead clauses.
 

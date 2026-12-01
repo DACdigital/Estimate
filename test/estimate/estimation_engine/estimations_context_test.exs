@@ -143,6 +143,21 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       assert Decimal.equal?(hd(loaded.roles).pm_overhead, r1.pm_overhead)
     end
 
+    test "an unknown project is a changeset error on project_id, even with a valid currency",
+         %{org: org} do
+      usd = Currencies.get_currency_by_code(org.id, "USD")
+
+      assert {:error, changeset} =
+               EstimationEngine.create_estimation(%{
+                 "name" => "Orphan",
+                 "project_id" => Ecto.UUID.generate(),
+                 "currency_id" => usd.id
+               })
+
+      assert %{project_id: [_]} = errors_on(changeset)
+      assert Repo.aggregate(Estimation, :count) == 0
+    end
+
     test "with_roles and an invalid estimation rolls back", %{project: project} do
       [r1 | _] = Portfolio.list_project_roles(project.id)
 

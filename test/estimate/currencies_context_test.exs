@@ -30,13 +30,6 @@ defmodule Estimate.CurrenciesContextTest do
       assert MapSet.disjoint?(MapSet.new(ids), MapSet.new(other_ids))
     end
 
-    test "get_currency!/2 finds by id inside the organization only", %{org: org, other: other} do
-      eur = by_code(org.id, "EUR")
-      assert Currencies.get_currency!(eur.id, org.id).code == "EUR"
-
-      assert_raise Ecto.NoResultsError, fn -> Currencies.get_currency!(eur.id, other.id) end
-    end
-
     test "get_main_currency/1 returns the one main currency", %{org: org} do
       assert %Currency{code: "USD", is_main: true} = Currencies.get_main_currency(org.id)
     end

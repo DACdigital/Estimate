@@ -52,6 +52,7 @@ defmodule EstimateWeb.CustomerLive.Show do
         </div>
         <div class="flex items-center gap-2">
           <.link
+            :if={@is_admin}
             id="edit-customer"
             patch={~p"/org/#{@org_id}/customers/#{@customer.id}/edit"}
             class="px-3 py-1.5 text-sm text-base-content/70 hover:text-base-content border border-base-300 rounded-lg hover:border-base-content/20 transition-colors"

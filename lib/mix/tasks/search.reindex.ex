@@ -44,11 +44,10 @@ defmodule Mix.Tasks.Search.Reindex do
     Mix.shell().info("Done!")
   end
 
-  defp reindex(org_id), do: system(fn -> Estimate.Search.reindex_all(org_id) end)
+  # reindex_all/1 itself runs as the table owner (an operator operation).
+  defp reindex(org_id), do: Estimate.Search.reindex_all(org_id)
 
-  # An operator task, not a request: it has no organization or user, so under the
-  # `estimate_app` role row-level security would hide every source row. Run it as the
-  # table owner, the way other system work does.
+  # Listing the organizations has no organization or user either.
   defp system(fun), do: Estimate.Repo.without_rls(fun)
 
   defp reindex_org(org_id) do

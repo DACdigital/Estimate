@@ -16,6 +16,8 @@ defmodule Estimate.Repo.Migrations.SearchIndexProjectAccess do
   #
   # The index is a rebuildable cache (mix search.reindex): rows that cannot be
   # scoped or whose project no longer exists are deleted, never block the deploy.
+  # In production (a release has no Mix) rebuild afterwards with:
+  #   bin/estimate rpc "Estimate.Search.reindex_all()"
 
   @doc false
   def backfill_sql do

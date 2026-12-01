@@ -403,7 +403,7 @@ defmodule Estimate.Organizations do
     # The owner count and the removal must happen in one transaction with the
     # owner rows locked (FOR UPDATE): otherwise two owners leaving at the same
     # moment can both pass the "not the sole owner" check before either row is
-    # deleted, and the org ends up with zero owners. delete_membership/2 opens
+    # deleted, and the org ends up with zero owners. remove_membership/3 opens
     # its own Repo.transaction + ensure_org_context checkout; nested inside an
     # already-open transaction, Ecto reuses the same connection, so this is safe.
     Repo.transaction(fn ->
@@ -588,7 +588,7 @@ defmodule Estimate.Organizations do
 
   # FOR UPDATE, ordered by id, on the membership rows of `user_ids` (must run
   # inside the transaction): none of them can be removed from the org until it
-  # ends. Returns `%{user_id => membership_id}` for those that really are members. Non-UUID ids are
+  # ends. Returns `%{user_id => %Membership{}}` for those that really are members. Non-UUID ids are
   # dropped before the query (they are simply not members).
   defp lock_memberships(org_id, user_ids) do
     castable = user_ids |> Enum.uniq() |> Enum.filter(&match?({:ok, _}, Ecto.UUID.cast(&1)))

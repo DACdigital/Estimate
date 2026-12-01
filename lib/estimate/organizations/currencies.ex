@@ -20,15 +20,6 @@ defmodule Estimate.Organizations.Currencies do
     end)
   end
 
-  def get_currency!(id, org_id) do
-    Repo.ensure_org_context(fn ->
-      from(c in Currency,
-        where: c.id == ^id and c.organization_id == ^org_id
-      )
-      |> Repo.one!()
-    end)
-  end
-
   @doc """
   The currency of `org_id` with this id, or `nil` (unknown, foreign to the
   organization, or not a UUID at all).

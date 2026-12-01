@@ -178,7 +178,7 @@ defmodule Estimate.AccountsRoleTemplatesTest do
     end
 
     test "create / get / get! / update / delete", %{org: org, other: other, t: t, eur: eur} do
-      assert {:ok, rate} = Accounts.create_role_template_rate(t.id, eur.id, "99.5")
+      assert {:ok, rate} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "99.5")
       assert rate.hourly_rate == Decimal.new("99.5")
 
       assert Accounts.get_role_template_rate(t.id, eur.id).id == rate.id
@@ -200,9 +200,13 @@ defmodule Estimate.AccountsRoleTemplatesTest do
       assert Accounts.get_role_template_rate(t.id, eur.id) == nil
     end
 
-    test "a second rate for the same template and currency is rejected", %{t: t, eur: eur} do
-      assert {:ok, _} = Accounts.create_role_template_rate(t.id, eur.id, "10")
-      assert {:error, cs} = Accounts.create_role_template_rate(t.id, eur.id, "20")
+    test "a second rate for the same template and currency is rejected", %{
+      org: org,
+      t: t,
+      eur: eur
+    } do
+      assert {:ok, _} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "10")
+      assert {:error, cs} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "20")
 
       assert errors_on(cs)
              |> Map.values()
@@ -212,15 +216,37 @@ defmodule Estimate.AccountsRoleTemplatesTest do
       assert Accounts.get_role_template_rate(t.id, eur.id).hourly_rate == Decimal.new("10")
     end
 
-    test "rejects a negative or absurd rate", %{t: t, eur: eur} do
-      assert {:error, cs} = Accounts.create_role_template_rate(t.id, eur.id, "-1")
+    test "a template or a currency of another organization is not found", %{
+      org: org,
+      other: other,
+      t: t,
+      eur: eur
+    } do
+      {:ok, foreign_t} = Accounts.create_role_template(other.id, attrs())
+      foreign_eur = Currencies.get_currency_by_code(other.id, "EUR")
+
+      assert {:error, :not_found} =
+               Accounts.create_role_template_rate(org.id, foreign_t.id, eur.id, "10")
+
+      assert {:error, :not_found} =
+               Accounts.create_role_template_rate(org.id, t.id, foreign_eur.id, "10")
+
+      assert {:error, :not_found} =
+               Accounts.create_role_template_rate(org.id, "not-a-uuid", eur.id, "10")
+
+      assert Accounts.get_role_template_rate(t.id, foreign_eur.id) == nil
+      assert Accounts.get_role_template_rate(foreign_t.id, eur.id) == nil
+    end
+
+    test "rejects a negative or absurd rate", %{org: org, t: t, eur: eur} do
+      assert {:error, cs} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "-1")
       assert %{hourly_rate: [_]} = errors_on(cs)
-      assert {:error, cs} = Accounts.create_role_template_rate(t.id, eur.id, "1000000000")
+      assert {:error, cs} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "1000000000")
       assert %{hourly_rate: [_]} = errors_on(cs)
     end
 
-    test "update rejects an invalid rate and keeps the old one", %{t: t, eur: eur} do
-      {:ok, rate} = Accounts.create_role_template_rate(t.id, eur.id, "10")
+    test "update rejects an invalid rate and keeps the old one", %{org: org, t: t, eur: eur} do
+      {:ok, rate} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "10")
       assert {:error, cs} = Accounts.update_role_template_rate(rate, %{"hourly_rate" => "-5"})
       assert %{hourly_rate: [_]} = errors_on(cs)
       assert Accounts.get_role_template_rate(t.id, eur.id).hourly_rate == Decimal.new("10")
@@ -232,7 +258,7 @@ defmodule Estimate.AccountsRoleTemplatesTest do
       t: t,
       eur: eur
     } do
-      {:ok, rate} = Accounts.create_role_template_rate(t.id, eur.id, "10")
+      {:ok, rate} = Accounts.create_role_template_rate(org.id, t.id, eur.id, "10")
       Repo.assume_app_role()
       Repo.put_org_id(other.id)
 

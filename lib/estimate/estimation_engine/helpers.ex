@@ -109,22 +109,33 @@ defmodule Estimate.EstimationEngine.Helpers do
     project_id = Ecto.Changeset.get_field(changeset, :project_id)
 
     with [] <- Keyword.get_values(changeset.errors, :currency_id),
-         {:ok, project_id} <- Ecto.UUID.cast(project_id),
-         org_id when not is_nil(org_id) <-
-           Estimate.Repo.one(
-             Ecto.Query.from(p in Estimate.Portfolio.Project,
-               where: p.id == ^project_id,
-               select: p.organization_id
-             )
-           ) do
-      Estimate.ChangesetHelpers.validate_org_reference(
-        changeset,
-        :currency_id,
-        Estimate.Accounts.Currency,
-        org_id
-      )
+         {:ok, project_id} <- Ecto.UUID.cast(project_id) do
+      project_id
+      |> project_org_id()
+      |> case do
+        nil ->
+          # unknown, or invisible under row-level security: refuse instead of skipping
+          Ecto.Changeset.add_error(changeset, :project_id, "does not exist")
+
+        org_id ->
+          Estimate.ChangesetHelpers.validate_org_reference(
+            changeset,
+            :currency_id,
+            Estimate.Accounts.Currency,
+            org_id
+          )
+      end
     else
       _ -> changeset
     end
+  end
+
+  defp project_org_id(project_id) do
+    Estimate.Repo.one(
+      Ecto.Query.from(p in Estimate.Portfolio.Project,
+        where: p.id == ^project_id,
+        select: p.organization_id
+      )
+    )
   end
 end
