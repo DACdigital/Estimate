@@ -4,7 +4,7 @@
 
 **Goal:** No LiveView action runs on a stale role; stored secrets can be removed; `join_requests` gets RLS; two lock-order inversions and five small leftovers are fixed.
 
-**Architecture:** One lifecycle-hook module (`EstimateWeb.LiveAccess`), attached in `OrgAuth.on_mount`, compares the live organization/project role with the copy taken at mount before every event and live navigation; contexts broadcast a per-user "access changed" message that triggers the same comparison. Join requests get a read-by-organization / write-by-admin policy, with requester-side statements run through `Repo.without_rls/1`.
+**Architecture:** One lifecycle-hook module (`EstimateWeb.LiveAccess`), attached in `OrgAuth.on_mount`, compares the live organization/project role with the copy taken at mount before every event and live navigation; contexts broadcast a per-user "access changed" message that triggers the same comparison. Join requests get an admins-of-the-organization-only policy, with requester-side statements run through `Repo.without_rls/1`.
 
 **Tech Stack:** Elixir 1.20 / OTP 29, Phoenix 1.8.17, LiveView 1.1.34, Ecto 3.14, Postgres 17 (RLS), Swoosh 1.30 + gen_smtp 1.3.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Test first: every behaviour change has a test that FAILS before the change (report the RED output) and passes after. A test that passes with the fix reverted is not accepted.
-- No permission is widened or narrowed for a user whose role is current.
+- No permission is widened or narrowed for a user whose role is current — one exception (owner's decision): pending join requests are visible to admins only (Task 7).
 - Flash kinds only `:info` / `:error`. Exact strings: `"Your access has changed — the page was reloaded."` (`:info`), `"Not authorized"` (`:error`), `"API key removed"` (`:info`), `"SMTP password removed"` (`:info`), `"The mail server's certificate could not be verified"`.
 - PubSub topic for access changes: `"user_access:" <> user_id`; message `{:access_changed, user_id}`.
 - Lock order: join-request rows → membership rows → project-collaborator rows; project row → its estimation rows; every multi-row lock `ORDER BY id`.
@@ -170,18 +170,20 @@
 
 **Files:**
 - Create: migration via `mix ecto.gen.migration join_requests_rls`
-- Modify: `lib/estimate/organizations.ex` (join-request functions ~759-873, `invite_acceptance_multi/2` ~646-697), `lib/estimate/accounts.ex` (`register_user_and_request_join/2` ~96-107), `lib/estimate_web/live/join_request_live/new.ex` (~113), `priv/ci/prod_shape_check.exs` (allowlist ~177-193 + new probe), `priv/ci/prod_shape_check.sh` (comment listing the exempt tables)
-- Test: `test/estimate/join_requests_rls_test.exs` (new), `test/estimate_web/live/join_request_live/new_test.exs`
+- Modify: `lib/estimate_web/live/settings_live/members.ex` (mount ~156, badge ~71-76), `lib/estimate_web/live/settings_live/components/member_components.ex` (~304-330), `lib/estimate/organizations.ex` (join-request functions ~759-873, `invite_acceptance_multi/2` ~646-697), `lib/estimate/accounts.ex` (`register_user_and_request_join/2` ~96-107), `lib/estimate_web/live/join_request_live/new.ex` (~113), `priv/ci/prod_shape_check.exs` (allowlist ~177-193 + new probe), `priv/ci/prod_shape_check.sh` (comment listing the exempt tables)
+- Test: `test/estimate/join_requests_rls_test.exs` (new), `test/estimate_web/live/join_request_live/new_test.exs`, `test/estimate_web/live/settings_live/members_panels_test.exs`
 
 **Interfaces:**
-- Migration `up`: `ALTER TABLE join_requests ENABLE ROW LEVEL SECURITY`; policies `join_requests_select` (`FOR SELECT USING (organization_id = current_org_id())`), `join_requests_insert` (`FOR INSERT WITH CHECK (organization_id = current_org_id() AND is_org_admin())`), `join_requests_update` (`FOR UPDATE USING (…same…) WITH CHECK (…same…)`), `join_requests_delete` (`FOR DELETE USING (…same…)`). `down`: drop the four policies, `DISABLE ROW LEVEL SECURITY`.
+- Migration `up`: `ALTER TABLE join_requests ENABLE ROW LEVEL SECURITY`; one policy `join_requests_admin` `FOR ALL USING (organization_id = current_org_id() AND is_org_admin()) WITH CHECK (organization_id = current_org_id() AND is_org_admin())`. `down`: drop the policy, `DISABLE ROW LEVEL SECURITY`.
 - Produces: `Organizations.get_pending_join_request(user_id, org_id) :: %JoinRequest{} | nil` (`Repo.without_rls/1`, both ids in the `WHERE`).
-- Organization side inside `Repo.ensure_org_context/1`: `list_pending_join_requests/1`, `get_join_request/2`, `approve_join_request/2`, `reject_join_request/2`.
+- Settings → Members: join-requests tab, list and count badge rendered and loaded only when `@is_admin`; a plain member's mount issues no `join_requests` query.
+- Admin side inside `Repo.ensure_org_context/1`: `list_pending_join_requests/1`, `get_join_request/2`, `approve_join_request/2`, `reject_join_request/2`.
 - Requester side inside `Repo.without_rls/1`: `create_join_request/2`, the join-request insert of `register_user_and_request_join/2`, the `:resolve_join_requests` step (becomes `Multi.run`), `get_pending_join_request/2`.
 
 - [ ] **Step 1: Failing tests** in `join_requests_rls_test.exs` (request shape for every assertion about visibility):
   - admin of A (`setup_rls(a.id, admin.id)`): `list_pending_join_requests(a.id)` returns the request; `reject_join_request/2` succeeds.
-  - plain member of A: list returns the request; a raw `Repo.update_all(from(j in JoinRequest, where: j.id == ^id), set: [status: "approved"])` returns `{0, _}`; a raw insert raises (`Postgrex.Error`, `:insufficient_privilege`).
+  - plain member of A: `list_pending_join_requests(a.id) == []`; raw `Repo.all(JoinRequest) == []`; a raw `Repo.update_all(from(j in JoinRequest, where: j.id == ^id), set: [status: "approved"])` returns `{0, _}`; a raw insert raises (`Postgrex.Error`, `:insufficient_privilege`).
+  - Members page: admin sees the join-requests tab, list and badge (existing tests stay); plain member — tab, list and badge absent (`refute has_element?` on their real ids/selectors), and the mount issues no `join_requests` statement (Repo telemetry). Existing tests that assert a plain member sees the list are replaced — list each old → new.
   - admin of B: raw `Repo.all(JoinRequest)` is `[]`; `get_join_request(id, b.id) == nil`.
   - no context (`Repo.assume_app_role()` only): raw `Repo.all(JoinRequest) == []`.
   - non-member (app role, no org context): `create_join_request(user.id, a.id)` → `{:ok, _}`; `get_pending_join_request(user.id, a.id)` returns it; a second user's `get_pending_join_request` → `nil`.
@@ -191,9 +193,9 @@
   - `JoinRequestLive.New`: a signed-in non-member with a pending request sees the pending state; the page issues no query selecting other users' join requests (Repo telemetry: no `join_requests` statement without the user id parameter).
 - [ ] **Step 2:** Run — expect FAIL (no policy yet: member update succeeds, B sees rows).
 - [ ] **Step 3:** Migration + context changes. Run `mix ecto.migrate` and `MIX_ENV=test mix ecto.migrate`.
-- [ ] **Step 4:** `prod_shape_check.exs`: remove the `join_requests` allowlist entry; add the probe from the spec (admin A sees + can reject; member A sees, update changes 0 rows; admin B sees none; no context sees none; requester-side create works). Run `bash priv/ci/prod_shape_check.sh` → passes; sabotage run (comment out the `SELECT` policy's predicate in a scratch copy or drop the policy in the scratch DB) → exits non-zero; restore. Both outputs in the report.
+- [ ] **Step 4:** `prod_shape_check.exs`: remove the `join_requests` allowlist entry; add the probe from the spec (admin A sees + can reject; member A sees none, update changes 0 rows; admin B sees none; no context sees none; requester-side create works). Run `bash priv/ci/prod_shape_check.sh` → passes; sabotage run (drop the policy or disable RLS on the table in the scratch DB) → exits non-zero; restore. Both outputs in the report.
 - [ ] **Step 5:** Tests green, full suite green.
-- [ ] **Step 6: Commit** — `fix(security): join requests are protected by row-level security (read by organization, write by its admins)`
+- [ ] **Step 6: Commit** — `fix(security): join requests are visible to organization admins only, enforced by row-level security`
 
 ### Task 8: lock order; documentation
 

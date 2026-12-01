@@ -22,7 +22,7 @@ The product owner approved (2026-12-01, "yes to all your picks"): fix the role s
 - Mail features (password reset by mail, e-mail confirmation, OAuth account linking) stay parked.
 - `anubis_mcp` upgrade (see "Dropped from the approved list").
 - Access-change audit log.
-- Changing who may do what. No permission is widened or narrowed for a user whose role is current; the only behaviour change for them is where a refusal is shown.
+- Changing who may do what, with one exception decided by the owner: pending join requests become visible to admins only (6C). Otherwise no permission is widened or narrowed for a user whose role is current.
 - Actor-checked context functions (passing the acting user into every `Organizations.*` call). The live check sits in one web-layer place instead; see Approaches.
 
 ## Anti-goals
@@ -54,9 +54,9 @@ The product owner approved (2026-12-01, "yes to all your picks"): fix the role s
 **Join requests (goal 4).**
 
 - A. Policy `user_id = current_user_id() OR (org admin)`. Needs a new "user-only" database context for people who are not members yet, in three flows, inside the delicate `:rls_ctx` machinery.
-- **B (chosen). Policies = "members of the current organization may read; only its admins may write". The three requester-side operations (create my request, find my pending request, resolve my pending requests when I accept an invite) run in `Repo.without_rls/1` with the user id fixed in the query** — the same pattern bearer-key verification already uses for `mcp_api_keys`. Organization-side functions run under `Repo.ensure_org_context/1`, so the database itself enforces the organization for reads and the live admin role for approve/reject.
+- **B (chosen). Policy = "admins of the current organization only" (read and write). The three requester-side operations (create my request, find my pending request, resolve my pending requests when I accept an invite) run in `Repo.without_rls/1` with the user id fixed in the query** — the same pattern bearer-key verification already uses for `mcp_api_keys`. Organization-side functions run under `Repo.ensure_org_context/1`, so the database itself enforces both the organization and the live admin role.
 
-  Controller's call (builder check, 2026-12-01): today every member sees the pending-requests list on Settings → Members (names, e-mails; only the Approve/Reject buttons are admin-only). That visibility is **kept** — an admin-only read policy would silently empty the tab for plain members, which the non-goals forbid. Whether plain members should see requesters' e-mails at all is a product question for the owner.
+  Owner's decision (2026-12-01, "make join requests admin-only"): until now every member saw the pending-requests list on Settings → Members (names, e-mails; only Approve/Reject were admin-only). From this batch the list, its tab and its count badge are shown to admins only. This is the one deliberate narrowing of a permission in this batch.
 
 ## Design
 
@@ -98,12 +98,13 @@ Risk accepted by the controller: an organization whose relay presents a self-sig
 
 ### 6C — database
 
-**C1. `join_requests` RLS.** New migration (generated with `mix ecto.gen.migration`): `ENABLE ROW LEVEL SECURITY`; a `SELECT` policy `USING (organization_id = current_org_id())`; `INSERT`, `UPDATE` and `DELETE` policies with `USING` / `WITH CHECK` `organization_id = current_org_id() AND is_org_admin()`. Reversible.
+**C1. `join_requests` RLS.** New migration (generated with `mix ecto.gen.migration`): `ENABLE ROW LEVEL SECURITY` and one policy `FOR ALL` with `USING` and `WITH CHECK` both `organization_id = current_org_id() AND is_org_admin()`. Reversible.
 
-- Organization side — `list_pending_join_requests/1`, `get_join_request/2`, `approve_join_request/2`, `reject_join_request/2` — run inside `Repo.ensure_org_context/1`.
+- Settings → Members: the join-requests tab, list and count badge are rendered and loaded for admins only (`members.ex` mount ~156 and badge ~71-76, `components/member_components.ex` ~304-330); a plain member's page issues no join-request query.
+- Admin side — `list_pending_join_requests/1`, `get_join_request/2`, `approve_join_request/2`, `reject_join_request/2` — run inside `Repo.ensure_org_context/1`.
 - Requester side — `create_join_request/2`, the insert in `Accounts.register_user_and_request_join/2`, the `resolve_join_requests` step of invite acceptance, and a new `get_pending_join_request(user_id, org_id)` — run in `Repo.without_rls/1`, each with the user id and organization id fixed in the statement. `Ecto.Multi.insert` / `Multi.update_all` steps cannot be wrapped as they are; they become `Multi.run` steps. An unwrapped `resolve_join_requests` would update 0 rows under RLS **without an error** — its test must read the row back in the request shape.
 - `JoinRequestLive.New` stops loading every pending request of the organization (with users preloaded) to find its own; it calls `get_pending_join_request/2`.
-- `priv/ci/prod_shape_check.exs`: remove `join_requests` from the allowlist; add a probe in the request shape — an admin of org A sees A's pending request and can reject it; a plain member of A sees it but an `UPDATE` by them changes 0 rows; an admin of org B sees none; no context sees none; the requester-side functions still work for a non-member.
+- `priv/ci/prod_shape_check.exs`: remove `join_requests` from the allowlist; add a probe in the request shape — an admin of org A sees A's pending request and can reject it; a plain member of A sees none and an `UPDATE` by them changes 0 rows; an admin of org B sees none; no context sees none; the requester-side functions still work for a non-member.
 - Deploy note: pods of the previous release cannot read or write join requests once the migration has run (they have no context wrappers) → same answer as batch 5: Recreate rollout.
 
 **C2. Lock order.** The rule becomes: **join-request rows → membership rows → project-collaborator rows; project row → its estimation rows; every multi-row lock `ORDER BY id`.**
