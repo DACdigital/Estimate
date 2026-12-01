@@ -436,7 +436,7 @@ defmodule Estimate.Organizations do
               Repo.rollback(:sole_project_owner)
 
             true ->
-              case delete_membership(membership, %{}) do
+              case remove_membership(membership, %{}, true) do
                 {:ok, m} -> m
                 {:error, reason} -> Repo.rollback(reason)
               end
@@ -455,9 +455,18 @@ defmodule Estimate.Organizations do
   Deletes membership with optional ownership reassignment.
   `reassignments` is a map of `%{project_id => new_owner_user_id}`.
   Validates all project_ids belong to the org and all new owners are org members.
+
+  The row is re-read under lock: if it is the owner's NOW (the caller's struct may be
+  stale, e.g. ownership was transferred meanwhile) nothing is deleted and
+  `{:error, :target_is_owner}` is returned. An owner leaves through `leave_organization/2`.
   """
   def delete_membership(%Membership{} = membership, reassignments \\ %{})
-      when is_map(reassignments) do
+      when is_map(reassignments),
+      do: remove_membership(membership, reassignments, false)
+
+  # `allow_owner?`: only leave_organization/2 (which has already checked that
+  # another owner remains) may remove an owner's row.
+  defp remove_membership(%Membership{} = membership, reassignments, allow_owner?) do
     Repo.ensure_org_context(fn ->
       org_id = membership.organization_id
       removed_user_id = membership.user_id
@@ -479,14 +488,20 @@ defmodule Estimate.Organizations do
 
           # The locked row must be THIS membership: a removed-and-re-invited user
           # has a new row id, and the delete below is by primary key.
-          if Map.get(locked, removed_user_id) == membership.id do
-            member_ids = locked |> Map.delete(removed_user_id) |> Map.keys() |> MapSet.new()
+          case Map.get(locked, removed_user_id) do
+            %Membership{id: id, role: "owner"} when id == membership.id and not allow_owner? ->
+              {:error, :target_is_owner}
 
-            with :ok <- validate_reassignments(reassignments, org_id, removed_user_id, member_ids),
-                 do: {:ok, :valid}
-          else
-            # the membership was deleted concurrently
-            {:error, :not_found}
+            %Membership{id: id} when id == membership.id ->
+              member_ids = locked |> Map.delete(removed_user_id) |> Map.keys() |> MapSet.new()
+
+              with :ok <-
+                     validate_reassignments(reassignments, org_id, removed_user_id, member_ids),
+                   do: {:ok, :valid}
+
+            _ ->
+              # the membership was deleted concurrently
+              {:error, :not_found}
           end
         end)
 
@@ -581,7 +596,7 @@ defmodule Estimate.Organizations do
     from(m in Membership,
       where: m.organization_id == ^org_id and m.user_id in ^castable,
       order_by: m.id,
-      select: {m.user_id, m.id},
+      select: {m.user_id, m},
       lock: "FOR UPDATE"
     )
     |> Repo.all()

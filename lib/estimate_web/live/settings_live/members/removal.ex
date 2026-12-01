@@ -123,6 +123,13 @@ defmodule EstimateWeb.SettingsLive.Members.Removal do
              |> assign(:members, Organizations.list_organization_members(socket.assigns.org_id))
              |> reset_removal_state()}
 
+          {:error, :target_is_owner} ->
+            {:noreply,
+             socket
+             |> put_flash(:error, "An owner cannot be removed")
+             |> assign(:members, Organizations.list_organization_members(socket.assigns.org_id))
+             |> reset_removal_state()}
+
           {:error, _} ->
             {:noreply,
              socket

@@ -429,4 +429,28 @@ defmodule EstimateWeb.SettingsLive.MembersPanelsTest do
       assert Organizations.get_user_membership(owner.id, org.id)
     end
   end
+
+  describe "removal from a stale members page" do
+    test "a member who became owner meanwhile is not removed; the list refreshes", %{
+      org: org,
+      user: owner
+    } do
+      %{user: target, membership: target_m} = add_member(org)
+      %{user: admin} = add_member(org, "admin")
+      {:ok, lv, _} = live(log_in_user(build_conn(), admin), members_path(org))
+
+      lv
+      |> element("#member-#{target_m.id} button[phx-click=confirm_remove_member]")
+      |> render_click()
+
+      assert {:ok, _} = Organizations.transfer_ownership(org.id, owner.id, target.id)
+
+      html = render_click(lv, "remove_member", %{})
+
+      assert html =~ "An owner cannot be removed"
+      assert %Membership{role: "owner"} = Organizations.get_user_membership(target.id, org.id)
+      assert Organizations.count_owners(org.id) == 1
+      assert has_element?(lv, "#member-#{target_m.id}")
+    end
+  end
 end
