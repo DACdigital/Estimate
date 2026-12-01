@@ -174,6 +174,31 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
       assert assigns(lv).invite_form.params["email"] == ""
     end
 
+    test "forged extra keys in the payload are ignored: the invite is created without them",
+         %{conn: conn, org: org, owner: owner} do
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+
+      html =
+        render_click(lv, "send_invite", %{
+          "invite" => %{
+            "email" => "forged@example.com",
+            "role" => "member",
+            "no_such_atom_zzq" => "1",
+            "token" => "chosen-by-attacker"
+          }
+        })
+
+      assert html =~ "Invite created"
+
+      invite =
+        Enum.find(
+          Organizations.list_organization_invites(org.id),
+          &(&1.email == "forged@example.com")
+        )
+
+      assert invite.token != "chosen-by-attacker"
+    end
+
     test "rejects an invalid role before hitting the context",
          %{conn: conn, org: org, owner: owner} do
       {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
@@ -583,6 +608,25 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
       html = render_click(lv, "confirm_disable_2fa", %{"id" => outsider.id})
       assert html =~ "Not authorized"
       assert assigns(lv).disabling_2fa_user == nil
+    end
+
+    test "a foreign, unknown or malformed user id answers 'Not authorized'; no modal", %{
+      conn: conn,
+      org: org,
+      owner: owner
+    } do
+      %{user: outsider} = user_with_totp_fixture()
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+
+      for id <- [outsider.id, Ecto.UUID.generate(), "not-a-uuid"] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+        assert render_click(lv, "confirm_disable_2fa", %{"id" => id}) =~ "Not authorized"
+        assert has_element?(lv, "#flash-error", "Not authorized")
+        assert assigns(lv).disabling_2fa_user == nil
+      end
+
+      assert Accounts.User.totp_enabled?(Accounts.get_user!(outsider.id))
     end
 
     test "disable_user_2fa turns off the member's TOTP", %{conn: conn, org: org, owner: owner} do

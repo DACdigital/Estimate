@@ -30,11 +30,18 @@ defmodule EstimateWeb.ProjectLive.Show.Authz do
 
   @doc "Fetch an estimation by id (rescuing a cross-org NoResultsError) and verify it belongs to the current project."
   def fetch_authorized_estimation(socket, id) do
-    est = EstimationEngine.get_estimation!(id, socket.assigns.org_id)
+    # a malformed id is an unknown id (the cast fails before any query)
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        est = EstimationEngine.get_estimation!(uuid, socket.assigns.org_id)
 
-    if est.project_id == socket.assigns.project.id,
-      do: {:ok, est},
-      else: {:error, :wrong_project}
+        if est.project_id == socket.assigns.project.id,
+          do: {:ok, est},
+          else: {:error, :wrong_project}
+
+      :error ->
+        {:error, :not_found}
+    end
   rescue
     Ecto.NoResultsError -> {:error, :not_found}
   end

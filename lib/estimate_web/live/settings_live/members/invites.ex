@@ -8,13 +8,13 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
   alias Estimate.Emails.InviteEmail
   alias Estimate.Organizations
 
-  def send_invite(socket, %{"invite" => params}) do
+  def send_invite(socket, %{"invite" => params}) when is_map(params) do
     require_admin(socket, fn ->
       user = socket.assigns.current_user
       org_id = socket.assigns.org_id
 
       if params["role"] in Membership.assignable_roles() do
-        case Organizations.create_invite(org_id, atomize_keys(params), user.id) do
+        case Organizations.create_invite(org_id, invite_attrs(params), user.id) do
           {:ok, invite} ->
             invites = Organizations.list_organization_invites(org_id)
             org = socket.assigns.current_organization
@@ -130,9 +130,8 @@ defmodule EstimateWeb.SettingsLive.Members.Invites do
     end)
   end
 
-  defp atomize_keys(map) do
-    Map.new(map, fn {k, v} -> {String.to_existing_atom(k), v} end)
-  end
+  # Only the two form fields; any other key the client sends is dropped.
+  defp invite_attrs(params), do: %{email: params["email"], role: params["role"]}
 
   # Copy payloads are recomputed from server state — the client only names which
   # invite; a value not backed by a visible invite yields nil and a silent

@@ -835,6 +835,53 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
       assert after_roles == Enum.reverse(before_roles)
     end
 
+    test "forged role payloads are ignored: roles unchanged, the view keeps answering", %{
+      conn: conn,
+      org: org,
+      owner: owner,
+      project: project
+    } do
+      {:ok, lv, _} = live(log_in_user(conn, owner), project_path(org, project))
+      render_click(lv, "open_estimation_modal", %{})
+
+      before_roles = assigns(lv).modal_roles
+      real_ids = Enum.map(before_roles, &to_string(&1.temp_id))
+
+      forged_orders = [
+        ["abc" | tl(real_ids)],
+        ["999999999" | tl(real_ids)],
+        tl(real_ids),
+        [hd(real_ids) | real_ids],
+        "not-a-list",
+        [1, 2],
+        [nil]
+      ]
+
+      for ids <- forged_orders do
+        render_click(lv, "reorder_modal_roles", %{"ids" => ids})
+        assert assigns(lv).modal_roles == before_roles
+      end
+
+      for temp_id <- ["abc", "", "1.5", "12x", nil, 7, %{"a" => "b"}] do
+        render_click(lv, "remove_modal_role", %{"temp-id" => temp_id})
+        assert assigns(lv).modal_roles == before_roles
+      end
+
+      # a forged "roles" param in a form change
+      for roles <- ["x", %{to_string(hd(before_roles).temp_id) => "not-a-map"}, [1]] do
+        render_change(lv, "validate_estimation", %{
+          "estimation" => %{"name" => "N"},
+          "roles" => roles
+        })
+
+        assert assigns(lv).modal_roles == before_roles
+      end
+
+      # still usable: a valid reorder works
+      render_click(lv, "reorder_modal_roles", %{"ids" => Enum.reverse(real_ids)})
+      assert Enum.map(assigns(lv).modal_roles, &to_string(&1.temp_id)) == Enum.reverse(real_ids)
+    end
+
     test "reset_modal_roles discards edits and added roles, rebuilding fresh from templates", %{
       conn: conn,
       org: org,
@@ -1996,6 +2043,33 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
 
       assert html =~ "Could not create estimation"
       assert Process.alive?(lv.pid)
+    end
+
+    test "a malformed or unknown estimation id answers exactly like a foreign one, nothing changes",
+         %{conn: conn, org: org, owner: owner, project: project} do
+      {:ok, lv, _} = live(log_in_user(conn, owner), project_path(org, project))
+      before = Estimate.EstimationEngine.list_estimations(project.id, org.id)
+
+      for id <- ["not-a-uuid", Ecto.UUID.generate()] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+        assert render_click(lv, "set_current_estimation", %{"id" => id}) =~ "Not authorized"
+
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+        assert render_click(lv, "delete_estimation", %{"id" => id}) =~ "Not authorized"
+
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+        html =
+          render_click(lv, "create_estimation", %{
+            "estimation" => %{"name" => "X"},
+            "source" => "copy",
+            "source_estimation_id" => id
+          })
+
+        assert html =~ "Could not create estimation"
+      end
+
+      assert Estimate.EstimationEngine.list_estimations(project.id, org.id) == before
     end
 
     test "set_current with a foreign-org id flashes Not authorized, no crash", %{

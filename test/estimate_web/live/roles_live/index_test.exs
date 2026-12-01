@@ -1,6 +1,7 @@
 defmodule EstimateWeb.RolesLive.IndexTest do
   use EstimateWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Estimate.AccountsFixtures
 
@@ -22,6 +23,8 @@ defmodule EstimateWeb.RolesLive.IndexTest do
       eur: Currencies.get_currency_by_code(org.id, "EUR")
     }
   end
+
+  defp assigns(lv), do: :sys.get_state(lv.pid).socket.assigns
 
   defp roles_path(org), do: ~p"/org/#{org.id}/roles"
 
@@ -449,27 +452,121 @@ defmodule EstimateWeb.RolesLive.IndexTest do
     end
   end
 
-  describe "organization isolation" do
+  describe "forged ids: unknown, another organization's and malformed all answer alike" do
     setup :setup_org
 
-    @tag capture_log: true
-    test "an admin cannot edit another organization's role template by id", ctx do
+    defp snapshot(org) do
+      for t <- Accounts.list_role_templates(org.id) do
+        {t.id, t.name, t.abbreviation, t.pm_overhead, Enum.map(t.rates, &{&1.id, &1.hourly_rate})}
+      end
+    end
+
+    defp forged_ids do
       %{organization: other} = user_with_organization_fixture()
       foreign = first_template(other)
+      [foreign_rate] = foreign.rates
+      {other, foreign, foreign_rate, [Ecto.UUID.generate(), "not-a-uuid"]}
+    end
+
+    test "update_template, confirm_delete and update_overhead: 'Role not found', nothing changed",
+         ctx do
+      {other, foreign, _rate, ids} = forged_ids()
       lv = mount_as(ctx.conn, ctx.owner, ctx.org)
-      Process.flag(:trap_exit, true)
+      before_own = snapshot(ctx.org)
+      before_other = snapshot(other)
 
-      assert {{%Ecto.NoResultsError{}, _}, _} =
-               catch_exit(
-                 render_hook(lv, "update_overhead", overhead_params(foreign, "pm_overhead", "1"))
-               )
+      for id <- [foreign.id | ids] do
+        events = [
+          {"update_template", %{"template_id" => id, "name" => "Hacked", "abbreviation" => "HK"}},
+          {"confirm_delete", %{"id" => id}},
+          {"update_overhead", %{"template-id" => id, "field" => "pm_overhead", "value" => "9"}}
+        ]
 
-      assert Decimal.equal?(
-               Estimate.Repo.without_rls(fn ->
-                 Estimate.Repo.get!(Estimate.Accounts.RoleTemplate, foreign.id)
-               end).pm_overhead,
-               foreign.pm_overhead
-             )
+        for {event, payload} <- events do
+          render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+          assert render_hook(lv, event, payload) =~ "Role not found", "#{event} #{id}"
+          assert has_element?(lv, "#flash-error", "Role not found")
+          assert assigns(lv).deleting_template == nil
+        end
+      end
+
+      assert snapshot(ctx.org) == before_own
+      assert snapshot(other) == before_other
+    end
+
+    test "update_rate: forged rate id, template id or currency id, nothing changed", ctx do
+      {other, foreign, foreign_rate, ids} = forged_ids()
+      lv = mount_as(ctx.conn, ctx.owner, ctx.org)
+      own = first_template(ctx.org)
+      before_own = snapshot(ctx.org)
+      before_other = snapshot(other)
+
+      foreign_currency_id =
+        Estimate.Repo.without_rls(fn ->
+          Estimate.Repo.one!(
+            from(c in Estimate.Accounts.Currency,
+              where: c.organization_id == ^other.id,
+              limit: 1,
+              select: c.id
+            )
+          )
+        end)
+
+      for id <- [foreign_rate.id | ids], value <- ["5", ""] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+        payload = %{
+          "template-id" => own.id,
+          "currency-id" => ctx.usd.id,
+          "rate-id" => id,
+          "value" => value
+        }
+
+        assert render_hook(lv, "update_rate", payload) =~ "Role not found", "rate #{id} #{value}"
+      end
+
+      # creating a rate (empty rate id) for a forged template
+      for id <- [foreign.id | ids] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+        payload = %{
+          "template-id" => id,
+          "currency-id" => ctx.eur.id,
+          "rate-id" => "",
+          "value" => "5"
+        }
+
+        assert render_hook(lv, "update_rate", payload) =~ "Role not found", "template #{id}"
+      end
+
+      # creating a rate for a forged currency
+      for id <- [foreign_currency_id | ids] do
+        render_click(lv, "lv:clear-flash", %{"key" => "error"})
+
+        payload = %{
+          "template-id" => own.id,
+          "currency-id" => id,
+          "rate-id" => "",
+          "value" => "5"
+        }
+
+        assert render_hook(lv, "update_rate", payload) =~ "Currency not found",
+               "currency #{id}"
+      end
+
+      assert snapshot(ctx.org) == before_own
+      assert snapshot(other) == before_other
+    end
+
+    test "the view still answers a valid event afterwards", ctx do
+      lv = mount_as(ctx.conn, ctx.owner, ctx.org)
+      template = first_template(ctx.org)
+
+      render_hook(lv, "confirm_delete", %{"id" => "not-a-uuid"})
+      render_hook(lv, "confirm_delete", %{"id" => template.id})
+
+      assert assigns(lv).deleting_template.id == template.id
     end
   end
 end

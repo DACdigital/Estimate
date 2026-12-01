@@ -17,6 +17,8 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
   """
   use EstimateWeb, :live_handlers
 
+  require Logger
+
   import EstimateWeb.ProjectLive.Show.Authz
   import EstimateWeb.JsonImportHelpers
 
@@ -129,9 +131,14 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
   end
 
   def remove_modal_role(socket, %{"temp-id" => temp_id}) do
-    temp_id = String.to_integer(temp_id)
-    roles = Enum.reject(socket.assigns.modal_roles, &(&1.temp_id == temp_id))
-    {:noreply, assign(socket, :modal_roles, roles)}
+    case parse_temp_id(temp_id) do
+      {:ok, temp_id} ->
+        roles = Enum.reject(socket.assigns.modal_roles, &(&1.temp_id == temp_id))
+        {:noreply, assign(socket, :modal_roles, roles)}
+
+      :error ->
+        ignore_forged(socket, "remove_modal_role")
+    end
   end
 
   def add_modal_role(socket, _params) do
@@ -149,11 +156,47 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
     {:noreply, assign(socket, :modal_roles, socket.assigns.modal_roles ++ [new_role])}
   end
 
+  # Drag-and-drop: the payload must be exactly a permutation of the current
+  # roles' temp ids; anything else (non-numeric, unknown, missing, duplicated)
+  # is ignored.
   def reorder_modal_roles(socket, %{"ids" => ids}) do
-    id_order = Enum.map(ids, &String.to_integer/1)
-    roles_by_id = Map.new(socket.assigns.modal_roles, &{&1.temp_id, &1})
-    reordered = Enum.map(id_order, &Map.fetch!(roles_by_id, &1))
-    {:noreply, assign(socket, :modal_roles, reordered)}
+    roles = socket.assigns.modal_roles
+    roles_by_id = Map.new(roles, &{&1.temp_id, &1})
+
+    with true <- is_list(ids),
+         {:ok, id_order} <- parse_temp_ids(ids),
+         true <- Enum.sort(id_order) == roles |> Enum.map(& &1.temp_id) |> Enum.sort() do
+      {:noreply, assign(socket, :modal_roles, Enum.map(id_order, &Map.fetch!(roles_by_id, &1)))}
+    else
+      _ -> ignore_forged(socket, "reorder_modal_roles")
+    end
+  end
+
+  defp parse_temp_ids(ids) do
+    Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
+      case parse_temp_id(id) do
+        {:ok, int} -> {:cont, {:ok, [int | acc]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      :error -> :error
+    end
+  end
+
+  defp parse_temp_id(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {int, ""} -> {:ok, int}
+      _ -> :error
+    end
+  end
+
+  defp parse_temp_id(_value), do: :error
+
+  defp ignore_forged(socket, event) do
+    Logger.debug("#{event}: ignored a malformed payload")
+    {:noreply, socket}
   end
 
   def reset_modal_roles(socket, _params) do
@@ -401,7 +444,7 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
               nil ->
                 role
 
-              fields ->
+              fields when is_map(fields) ->
                 role
                 |> Map.put(:name, Map.get(fields, "name", role.name))
                 |> Map.put(:abbreviation, Map.get(fields, "abbreviation", role.abbreviation))
@@ -409,10 +452,16 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
                   :hourly_rate,
                   parse_decimal(Map.get(fields, "hourly_rate"), role.hourly_rate)
                 )
+
+              _forged ->
+                role
             end
           end)
 
         assign(socket, :modal_roles, updated)
+
+      _forged ->
+        socket
     end
   end
 

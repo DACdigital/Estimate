@@ -33,8 +33,12 @@ defmodule Estimate.Organizations do
     |> Repo.all()
   end
 
+  @doc "The user's membership of the organization, or `nil` (not a member, or a malformed user id)."
   def get_user_membership(user_id, org_id) do
-    Repo.get_by(Membership, user_id: user_id, organization_id: org_id)
+    case Ecto.UUID.cast(user_id) do
+      {:ok, uuid} -> Repo.get_by(Membership, user_id: uuid, organization_id: org_id)
+      :error -> nil
+    end
   end
 
   def create_organization(attrs) do

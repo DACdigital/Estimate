@@ -329,26 +329,27 @@ defmodule EstimateWeb.RolesLive.Index do
         socket
       ) do
     require_admin(socket, fn ->
-      template = Accounts.get_role_template!(id, socket.assigns.org_id)
+      with_template(socket, id, fn template ->
+        case Accounts.update_role_template(template, %{"name" => name, "abbreviation" => abbr}) do
+          {:ok, _template} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Role updated")
+             |> reload_templates()
+             |> assign(:editing_template_id, nil)}
 
-      case Accounts.update_role_template(template, %{"name" => name, "abbreviation" => abbr}) do
-        {:ok, _template} ->
-          {:noreply,
-           socket
-           |> put_flash(:info, "Role updated")
-           |> reload_templates()
-           |> assign(:editing_template_id, nil)}
-
-        {:error, _changeset} ->
-          {:noreply, put_flash(socket, :error, "Could not update role.")}
-      end
+          {:error, _changeset} ->
+            {:noreply, put_flash(socket, :error, "Could not update role.")}
+        end
+      end)
     end)
   end
 
   def handle_event("confirm_delete", %{"id" => id}, socket) do
     require_admin(socket, fn ->
-      template = Accounts.get_role_template!(id, socket.assigns.org_id)
-      {:noreply, assign(socket, :deleting_template, template)}
+      with_template(socket, id, fn template ->
+        {:noreply, assign(socket, :deleting_template, template)}
+      end)
     end)
   end
 
@@ -383,10 +384,11 @@ defmodule EstimateWeb.RolesLive.Index do
 
       if field in @overhead_fields do
         with {:ok, decimal} <- parse_percent(value),
-             template <- Accounts.get_role_template!(template_id, socket.assigns.org_id),
+             %{} = template <- Accounts.get_role_template(template_id, socket.assigns.org_id),
              {:ok, _} <- Accounts.update_role_template(template, %{field => decimal}) do
           {:noreply, reload_templates(socket)}
         else
+          nil -> {:noreply, template_not_found(socket)}
           {:error, msg} when is_binary(msg) -> {:noreply, put_flash(socket, :error, msg)}
           {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update #{field}")}
         end
@@ -407,23 +409,13 @@ defmodule EstimateWeb.RolesLive.Index do
 
       case parse_rate(value) do
         {:ok, rate} ->
-          result =
-            if rate_id == "" do
-              Accounts.create_role_template_rate(template_id, currency_id, rate)
-            else
-              existing_rate = Accounts.get_role_template_rate!(rate_id, socket.assigns.org_id)
-              Accounts.update_role_template_rate(existing_rate, %{hourly_rate: rate})
-            end
-
-          case result do
-            {:ok, _} -> {:noreply, reload_templates(socket)}
-            {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update rate")}
-          end
+          save_rate(socket, template_id, currency_id, rate_id, rate)
 
         {:error, :empty} when rate_id != "" ->
-          rate = Accounts.get_role_template_rate!(rate_id, socket.assigns.org_id)
-          Accounts.delete_role_template_rate(rate)
-          {:noreply, reload_templates(socket)}
+          with_rate(socket, rate_id, fn existing_rate ->
+            Accounts.delete_role_template_rate(existing_rate)
+            {:noreply, reload_templates(socket)}
+          end)
 
         {:error, :not_positive} ->
           {:noreply, put_flash(socket, :error, "Rate must be positive")}
@@ -432,6 +424,54 @@ defmodule EstimateWeb.RolesLive.Index do
           {:noreply, put_flash(socket, :error, "Invalid rate")}
       end
     end)
+  end
+
+  defp save_rate(socket, template_id, currency_id, "", rate) do
+    org_id = socket.assigns.org_id
+
+    with_template(socket, template_id, fn _template ->
+      case Currencies.get_currency(currency_id, org_id) do
+        nil ->
+          {:noreply, put_flash(socket, :error, "Currency not found")}
+
+        _currency ->
+          finish_rate(socket, Accounts.create_role_template_rate(template_id, currency_id, rate))
+      end
+    end)
+  end
+
+  defp save_rate(socket, _template_id, _currency_id, rate_id, rate) do
+    with_rate(socket, rate_id, fn existing_rate ->
+      finish_rate(socket, Accounts.update_role_template_rate(existing_rate, %{hourly_rate: rate}))
+    end)
+  end
+
+  defp finish_rate(socket, {:ok, _}), do: {:noreply, reload_templates(socket)}
+
+  defp finish_rate(socket, {:error, _}),
+    do: {:noreply, put_flash(socket, :error, "Could not update rate")}
+
+  # A forged, foreign or malformed id answers exactly like an unknown one.
+  defp with_template(socket, id, fun) do
+    case Accounts.get_role_template(id, socket.assigns.org_id) do
+      nil -> {:noreply, template_not_found(socket)}
+      template -> fun.(template)
+    end
+  end
+
+  defp with_rate(socket, id, fun) do
+    case Accounts.find_role_template_rate(id, socket.assigns.org_id) do
+      nil -> {:noreply, template_not_found(socket)}
+      rate -> fun.(rate)
+    end
+  end
+
+  defp template_not_found(socket) do
+    socket
+    |> reload_templates()
+    |> assign(:deleting_template, nil)
+    |> assign(:editing_template_id, nil)
+    |> put_flash(:error, "Role not found")
   end
 
   defp reload_templates(socket) do

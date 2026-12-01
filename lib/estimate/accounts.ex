@@ -355,6 +355,21 @@ defmodule Estimate.Accounts do
     end)
   end
 
+  @doc "The organization's role template with this id (rates preloaded), or `nil` (unknown, foreign or malformed id)."
+  def get_role_template(id, org_id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.ensure_org_context(fn ->
+          from(rt in RoleTemplate, where: rt.id == ^uuid and rt.organization_id == ^org_id)
+          |> Repo.one()
+          |> Repo.preload(rates: :currency)
+        end)
+
+      :error ->
+        nil
+    end
+  end
+
   def list_role_templates_by_ids(template_ids) when is_list(template_ids) do
     Repo.ensure_org_context(fn ->
       from(rt in RoleTemplate,
@@ -425,6 +440,24 @@ defmodule Estimate.Accounts do
       )
       |> Repo.one!()
     end)
+  end
+
+  @doc "The rate with this id of one of the organization's role templates, or `nil` (unknown, foreign or malformed id)."
+  def find_role_template_rate(id, org_id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.ensure_org_context(fn ->
+          from(r in RoleTemplateRate,
+            join: rt in RoleTemplate,
+            on: r.role_template_id == rt.id,
+            where: r.id == ^uuid and rt.organization_id == ^org_id
+          )
+          |> Repo.one()
+        end)
+
+      :error ->
+        nil
+    end
   end
 
   def get_role_template_rate(template_id, currency_id) do
