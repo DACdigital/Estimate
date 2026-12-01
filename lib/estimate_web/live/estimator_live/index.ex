@@ -4,6 +4,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
   alias Estimate.EstimationEngine
   alias Estimate.Organizations.Currencies
   alias Estimate.Portfolio
+  alias EstimateWeb.LiveAccess
 
   alias EstimateWeb.EstimatorLive.{
     AI,
@@ -195,6 +196,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
 
       {:ok,
        socket
+       |> LiveAccess.track_project(project_id)
        |> assign(:page_title, "Estimator - #{estimation.name}")
        |> assign(:active_tab, :projects)
        |> assign(:customer, project.customer)

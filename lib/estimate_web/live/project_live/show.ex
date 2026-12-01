@@ -6,6 +6,7 @@ defmodule EstimateWeb.ProjectLive.Show do
   alias Estimate.Organizations.Currencies
   alias Estimate.Portfolio
   alias Estimate.Portfolio.Project
+  alias EstimateWeb.LiveAccess
 
   alias EstimateWeb.ProjectLive.Show.{
     Collaborators,
@@ -223,6 +224,7 @@ defmodule EstimateWeb.ProjectLive.Show do
      |> assign(:permanently_deleting, nil)
      |> assign(:estimation_templates, estimation_templates)
      |> EstimationModal.init_modal_assigns(project, role_templates, estimation_templates)
+     |> LiveAccess.track_project(id)
      |> init_permissions(current_collaborator, socket.assigns.current_membership)
      |> init_collaborator_assigns()
      |> init_json_assigns()}
@@ -286,11 +288,20 @@ defmodule EstimateWeb.ProjectLive.Show do
     |> assign(:page_title, "Estimations - #{socket.assigns.project.name}")
   end
 
-  defp apply_action(socket, :new_estimation, _params) do
+  defp apply_action(%{assigns: %{can_edit_project: true}} = socket, :new_estimation, _params) do
     socket
     |> assign(:tab, :estimations)
     |> assign(:show_new_estimation_modal, true)
     |> assign(:page_title, "New Estimation - #{socket.assigns.project.name}")
+  end
+
+  # A read-only user who opens the dialog's URL lands on the estimations tab.
+  defp apply_action(socket, :new_estimation, _params) do
+    %{org_id: org_id, project: project} = socket.assigns
+
+    socket
+    |> put_flash(:error, "Not authorized")
+    |> push_patch(to: ~p"/org/#{org_id}/projects/#{project.id}/estimations")
   end
 
   ## Event Handlers

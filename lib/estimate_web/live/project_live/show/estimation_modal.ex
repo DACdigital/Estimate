@@ -45,6 +45,10 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
   ## Event Handlers
 
   def open_estimation_modal(socket, _params) do
+    require_can_edit(socket, fn -> do_open_estimation_modal(socket) end)
+  end
+
+  defp do_open_estimation_modal(socket) do
     project = socket.assigns.project
     estimations = socket.assigns.estimations
     first_estimation_id = if Enum.any?(estimations), do: hd(estimations).id, else: nil
