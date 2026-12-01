@@ -250,6 +250,13 @@ defmodule EstimateWeb.CustomerLive.Index do
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
+  # Creating is admin-only too (saving is refused anyway); do not even show the modal.
+  defp apply_action(%{assigns: %{is_admin: false}} = socket, :new, _params) do
+    socket
+    |> put_flash(:error, "Not authorized")
+    |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/customers")
+  end
+
   defp apply_action(socket, :new, _params) do
     changeset = CRM.change_customer(%Customer{})
 
@@ -267,13 +274,18 @@ defmodule EstimateWeb.CustomerLive.Index do
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
-    customer = CRM.get_customer!(id, socket.assigns.org_id)
-    changeset = CRM.change_customer(customer)
+    case CRM.get_customer(id, socket.assigns.org_id) do
+      nil ->
+        socket
+        |> put_flash(:error, "Customer not found")
+        |> push_navigate(to: ~p"/org/#{socket.assigns.org_id}/customers")
 
-    socket
-    |> assign(:page_title, "Edit Customer")
-    |> assign(:customer, customer)
-    |> assign(:form, to_form(changeset))
+      customer ->
+        socket
+        |> assign(:page_title, "Edit Customer")
+        |> assign(:customer, customer)
+        |> assign(:form, to_form(CRM.change_customer(customer)))
+    end
   end
 
   defp apply_action(socket, :index, params) do

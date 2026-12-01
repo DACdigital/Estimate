@@ -181,19 +181,28 @@ defmodule EstimateWeb.CustomerLive.Show do
     org_id = socket.assigns.org_id
     user = socket.assigns.current_user
     role = socket.assigns.current_membership.role
-    customer = CRM.get_customer!(id, org_id)
-    projects = Portfolio.list_customer_projects(customer.id, org_id, user.id, role)
 
-    {:ok,
-     socket
-     |> assign(:page_title, customer.name)
-     |> assign(:active_tab, :customers)
-     |> assign(:customer, customer)
-     |> assign(:projects, projects)
-     |> assign(:is_admin, admin?(socket.assigns.current_membership))
-     |> assign(:deleting_customer, false)
-     |> assign(:delete_impact, %{project_count: 0, estimation_count: 0})
-     |> assign(:delete_confirmation_input, "")}
+    case CRM.get_customer(id, org_id) do
+      nil ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Customer not found")
+         |> push_navigate(to: ~p"/org/#{org_id}/customers")}
+
+      customer ->
+        projects = Portfolio.list_customer_projects(customer.id, org_id, user.id, role)
+
+        {:ok,
+         socket
+         |> assign(:page_title, customer.name)
+         |> assign(:active_tab, :customers)
+         |> assign(:customer, customer)
+         |> assign(:projects, projects)
+         |> assign(:is_admin, admin?(socket.assigns.current_membership))
+         |> assign(:deleting_customer, false)
+         |> assign(:delete_impact, %{project_count: 0, estimation_count: 0})
+         |> assign(:delete_confirmation_input, "")}
+    end
   end
 
   @impl true

@@ -174,15 +174,31 @@ defmodule EstimateWeb.CustomerLive.IndexFormsTest do
       assert CRM.get_customer!(customer.id, ctx.org.id).country == nil
     end
 
-    test "another organization's customer id raises and the customer is untouched", ctx do
+    test "another organization's customer id answers 'Customer not found'; customer untouched",
+         ctx do
       %{organization: other} = user_with_organization_fixture()
       foreign = customer_fixture(other, %{"name" => "Foreign"})
 
-      assert_raise Ecto.NoResultsError, fn ->
-        live(log_in_user(ctx.conn, ctx.owner), customers_path(ctx.org) <> "/#{foreign.id}/edit")
-      end
+      assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+               live(
+                 log_in_user(ctx.conn, ctx.owner),
+                 customers_path(ctx.org) <> "/#{foreign.id}/edit"
+               )
 
+      assert to == customers_path(ctx.org)
+      assert flash["error"] == "Customer not found"
       assert Repo.without_rls(fn -> Repo.get!(Customer, foreign.id) end).name == "Foreign"
+    end
+
+    test "an unknown or malformed customer id in the edit URL answers 'Customer not found'",
+         ctx do
+      for id <- [Ecto.UUID.generate(), "not-a-uuid"] do
+        assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+                 live(log_in_user(ctx.conn, ctx.owner), customers_path(ctx.org) <> "/#{id}/edit")
+
+        assert to == customers_path(ctx.org)
+        assert flash["error"] == "Customer not found"
+      end
     end
   end
 
@@ -198,6 +214,24 @@ defmodule EstimateWeb.CustomerLive.IndexFormsTest do
 
       assert html =~ "Not authorized"
       assert customer_names(ctx.org) == []
+    end
+
+    test "opening the new-customer URL redirects to the list with Not authorized, no modal",
+         ctx do
+      assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+               live(log_in_user(ctx.conn, ctx.member), customers_path(ctx.org) <> "/new")
+
+      assert to == customers_path(ctx.org)
+      assert flash["error"] == "Not authorized"
+
+      lv = mount_as(ctx.conn, ctx.member, customers_path(ctx.org))
+      refute has_element?(lv, "#customer-form")
+      assert customer_names(ctx.org) == []
+    end
+
+    test "an admin still gets the new-customer modal", ctx do
+      lv = mount_as(ctx.conn, ctx.owner, customers_path(ctx.org) <> "/new")
+      assert has_element?(lv, "#customer-form")
     end
 
     test "opening the edit URL redirects to the list with Not authorized, no modal", ctx do

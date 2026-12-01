@@ -348,19 +348,29 @@ defmodule EstimateWeb.TemplatesLive.IndexTest do
   describe "organization isolation" do
     setup :setup_org
 
-    @tag capture_log: true
-    test "confirm_delete with another organization's template id raises and deletes nothing",
+    test "confirm_delete with another organization's template id answers 'Template not found'; nothing deleted",
          ctx do
       %{organization: other} = user_with_organization_fixture()
       foreign = template_fixture(other, %{name: "Foreign tpl"})
       lv = mount_as(ctx.conn, ctx.owner, ctx.org)
-      Process.flag(:trap_exit, true)
 
-      assert {{%Ecto.NoResultsError{}, _}, _} =
-               catch_exit(render_hook(lv, "confirm_delete", %{"id" => foreign.id}))
+      html = render_hook(lv, "confirm_delete", %{"id" => foreign.id})
+
+      assert html =~ "Template not found"
+      refute has_element?(lv, "#delete-template-modal")
 
       assert Repo.without_rls(fn -> Repo.get!(EstimationTemplate, foreign.id) end).name ==
                "Foreign tpl"
+    end
+
+    test "confirm_delete with an unknown or malformed id answers the same 'Template not found'",
+         ctx do
+      lv = mount_as(ctx.conn, ctx.owner, ctx.org)
+
+      for id <- [Ecto.UUID.generate(), "not-a-uuid"] do
+        assert render_hook(lv, "confirm_delete", %{"id" => id}) =~ "Template not found"
+        refute has_element?(lv, "#delete-template-modal")
+      end
     end
   end
 end

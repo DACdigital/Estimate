@@ -21,6 +21,7 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
   import EstimateWeb.JsonImportHelpers
 
   alias Estimate.EstimationEngine
+  alias Estimate.Templates
 
   ## Modal Init (called from Show.mount)
 
@@ -196,6 +197,9 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
                  ~p"/org/#{socket.assigns.org_id}/projects/#{project.id}/estimations/#{estimation.id}/estimator"
              )}
 
+          {:error, :not_found} ->
+            {:noreply, put_flash(socket, :error, "Template not found")}
+
           {:error, _} ->
             {:noreply, put_flash(socket, :error, "Could not create estimation")}
         end
@@ -300,15 +304,21 @@ defmodule EstimateWeb.ProjectLive.Show.EstimationModal do
   end
 
   defp dispatch_create("template", estimation_params, params, socket, project, org_id) do
-    estimation_template_id = Map.get(params, "estimation_template_id")
-    role_attrs = collect_role_attrs(socket.assigns.modal_roles)
-    attrs = build_estimation_attrs(estimation_params, params, project, org_id)
+    # a forged, foreign or malformed id is a validation outcome, not a crash
+    case Templates.get_estimation_template(Map.get(params, "estimation_template_id"), org_id) do
+      nil ->
+        {:error, :not_found}
 
-    EstimationEngine.create_estimation_from_estimation_template(
-      attrs,
-      estimation_template_id,
-      role_attrs
-    )
+      template ->
+        role_attrs = collect_role_attrs(socket.assigns.modal_roles)
+        attrs = build_estimation_attrs(estimation_params, params, project, org_id)
+
+        EstimationEngine.create_estimation_from_estimation_template(
+          attrs,
+          template.id,
+          role_attrs
+        )
+    end
   end
 
   defp dispatch_create("json", estimation_params, params, socket, project, org_id) do

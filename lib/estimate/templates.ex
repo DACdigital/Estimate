@@ -27,18 +27,35 @@ defmodule Estimate.Templates do
 
   def get_estimation_template!(id, org_id) do
     Repo.ensure_org_context(fn ->
-      from(t in EstimationTemplate,
-        where: t.id == ^id and t.organization_id == ^org_id,
-        preload: [
-          epics:
-            ^from(e in EstimationTemplateEpic,
-              order_by: e.position,
-              preload: [tasks: ^from(tk in EstimationTemplateTask, order_by: tk.position)]
-            )
-        ]
-      )
-      |> Repo.one!()
+      id |> template_query(org_id) |> Repo.one!()
     end)
+  end
+
+  @doc """
+  The organization's template with this id (epics and tasks in order), or `nil`
+  (unknown, foreign to the organization, or not a UUID at all).
+  """
+  def get_estimation_template(id, org_id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.ensure_org_context(fn -> uuid |> template_query(org_id) |> Repo.one() end)
+
+      :error ->
+        nil
+    end
+  end
+
+  defp template_query(id, org_id) do
+    from(t in EstimationTemplate,
+      where: t.id == ^id and t.organization_id == ^org_id,
+      preload: [
+        epics:
+          ^from(e in EstimationTemplateEpic,
+            order_by: e.position,
+            preload: [tasks: ^from(tk in EstimationTemplateTask, order_by: tk.position)]
+          )
+      ]
+    )
   end
 
   def create_estimation_template(org_id, attrs) do

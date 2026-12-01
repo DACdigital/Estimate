@@ -279,8 +279,10 @@ defmodule EstimateWeb.TemplatesLive.Index do
 
   def handle_event("confirm_delete", %{"id" => id}, socket) do
     require_admin(socket, fn ->
-      template = Templates.get_estimation_template!(id, socket.assigns.org_id)
-      {:noreply, assign(socket, :deleting_template, template)}
+      case Templates.get_estimation_template(id, socket.assigns.org_id) do
+        nil -> {:noreply, put_flash(socket, :error, "Template not found")}
+        template -> {:noreply, assign(socket, :deleting_template, template)}
+      end
     end)
   end
 

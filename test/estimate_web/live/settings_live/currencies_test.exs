@@ -420,8 +420,11 @@ defmodule EstimateWeb.SettingsLive.CurrenciesTest do
                "#{event} must be admin-gated"
       end
 
-      # delete: the confirm step is harmless UI state, the delete itself is gated
-      render_click(lv, "confirm_delete", %{"id" => eur.id})
+      # delete: opening the confirmation is refused too, and so is the delete itself
+      render_click(lv, "lv:clear-flash", %{"key" => "error"})
+      assert render_click(lv, "confirm_delete", %{"id" => eur.id}) =~ "Not authorized"
+      assert :sys.get_state(lv.pid).socket.assigns.deleting_currency == nil
+      refute has_element?(lv, "#delete-currency-modal")
       render_click(lv, "lv:clear-flash", %{"key" => "error"})
       assert render_click(lv, "delete_currency", %{}) =~ "Not authorized"
 

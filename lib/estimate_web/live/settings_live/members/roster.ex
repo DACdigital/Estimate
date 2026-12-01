@@ -28,6 +28,14 @@ defmodule EstimateWeb.SettingsLive.Members.Roster do
             {:error, :invalid_role} ->
               {:noreply, put_flash(socket, :error, "Invalid role")}
 
+            {:error, :target_is_owner} ->
+              members = Organizations.list_organization_members(socket.assigns.org_id)
+
+              {:noreply,
+               socket
+               |> put_flash(:error, "An owner's role cannot be changed here")
+               |> assign(:members, members)}
+
             {:error, :not_found} ->
               members = Organizations.list_organization_members(socket.assigns.org_id)
 

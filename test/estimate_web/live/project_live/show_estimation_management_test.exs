@@ -369,6 +369,62 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
     end
   end
 
+  describe "a trashed estimation purged or restored elsewhere meanwhile" do
+    setup ctx do
+      {:ok, _} = EstimationEngine.soft_delete_estimation(ctx.other)
+      [stale] = trashed(ctx.project)
+
+      {:ok, lv, _} = live_as(ctx.conn, ctx.owner, estimations_path(ctx.org, ctx.project))
+      lv |> element("button[phx-click=toggle_trash]") |> render_click()
+
+      row = ~s(button[phx-click=restore_estimation][phx-value-id="#{stale.id}"])
+      assert has_element?(lv, row)
+
+      %{lv: lv, stale: stale, row: row}
+    end
+
+    test "restore: 'no longer in the trash', the stale row disappears", ctx do
+      %{lv: lv, stale: stale, row: row} = ctx
+      {:ok, _} = EstimationEngine.hard_delete_estimation(stale)
+
+      render_click(lv, "restore_estimation", %{"id" => stale.id})
+
+      assert has_element?(lv, "#flash-error", "This estimation is no longer in the trash")
+      refute has_element?(lv, row)
+      assert assigns(lv).deleted_estimations == []
+    end
+
+    test "restore of one already restored: same flash, and it shows in the live list", ctx do
+      %{lv: lv, stale: stale, row: row} = ctx
+      {:ok, _} = EstimationEngine.restore_estimation(stale)
+
+      render_click(lv, "restore_estimation", %{"id" => stale.id})
+
+      assert has_element?(lv, "#flash-error", "This estimation is no longer in the trash")
+      refute has_element?(lv, row)
+      assert stale.id in Enum.map(assigns(lv).estimations, & &1.id)
+    end
+
+    test "permanent delete: same flash, confirmation closed, stale row gone", ctx do
+      %{lv: lv, stale: stale, row: row} = ctx
+
+      lv
+      |> element(~s(button[phx-click=confirm_permanent_delete][phx-value-id="#{stale.id}"]))
+      |> render_click()
+
+      {:ok, _} = EstimationEngine.hard_delete_estimation(stale)
+
+      lv
+      |> element(~s(button[phx-click=permanent_delete_estimation][phx-value-id="#{stale.id}"]))
+      |> render_click()
+
+      assert has_element?(lv, "#flash-error", "This estimation is no longer in the trash")
+      refute has_element?(lv, "button[phx-click=permanent_delete_estimation]")
+      refute has_element?(lv, row)
+      assert assigns(lv).permanently_deleting == nil
+    end
+  end
+
   describe "forged events (real event names and payloads) are refused" do
     test "editor: delete, restore and permanent delete need project-delete rights", ctx do
       %{conn: conn, org: org, project: project, editor: editor, other: other} = ctx
@@ -631,6 +687,33 @@ defmodule EstimateWeb.ProjectLive.ShowEstimationManagementTest do
       assert created.name == "From Std"
       assert Enum.map(loaded.epics, & &1.name) == ["Discovery"]
       assert Enum.map(Enum.flat_map(loaded.epics, & &1.tasks), & &1.name) == ["Workshop"]
+    end
+
+    test "from a template with an unknown, foreign or malformed id: 'Template not found', nothing created, dialog usable",
+         ctx do
+      %{conn: conn, org: org, project: project, owner: owner} = ctx
+      %{organization: other} = user_with_organization_fixture()
+      foreign = Estimate.TemplatesFixtures.template_fixture(other, %{name: "Foreign"})
+      _own = Estimate.TemplatesFixtures.template_fixture(org, %{name: "Own"})
+      before_ids = Enum.map(listed(project), & &1.id)
+      {:ok, lv, _} = live_as(conn, owner, estimations_path(org, project))
+      open_modal(lv)
+      pick_source(lv, "template")
+
+      for id <- [foreign.id, Ecto.UUID.generate(), "not-a-uuid"] do
+        html =
+          render_hook(lv, "create_estimation", %{
+            "source" => "template",
+            "estimation" => %{"name" => "Forged"},
+            "estimation_template_id" => id
+          })
+
+        assert html =~ "Template not found"
+        assert has_element?(lv, "#new-estimation-form")
+        assert Enum.sort(Enum.map(listed(project), & &1.id)) == Enum.sort(before_ids)
+      end
+
+      assert assigns(lv).show_new_estimation_modal
     end
 
     test "from an uploaded JSON file: the document prefills the form and resolves its currency, then imports",

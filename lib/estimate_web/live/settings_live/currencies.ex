@@ -394,8 +394,10 @@ defmodule EstimateWeb.SettingsLive.Currencies do
   end
 
   def handle_event("confirm_delete", %{"id" => id}, socket) do
-    with_currency(socket, id, fn currency, socket ->
-      {:noreply, assign(socket, :deleting_currency, currency)}
+    require_admin(socket, fn ->
+      with_currency(socket, id, fn currency, socket ->
+        {:noreply, assign(socket, :deleting_currency, currency)}
+      end)
     end)
   end
 

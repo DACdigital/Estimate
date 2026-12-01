@@ -54,7 +54,12 @@ defmodule Estimate.CRM do
     case Ecto.UUID.cast(id) do
       {:ok, uuid} ->
         Repo.ensure_org_context(fn ->
-          Repo.one(from(c in Customer, where: c.id == ^uuid and c.organization_id == ^org_id))
+          Repo.one(
+            from(c in Customer,
+              where: c.id == ^uuid and c.organization_id == ^org_id,
+              preload: [:default_currency]
+            )
+          )
         end)
 
       :error ->

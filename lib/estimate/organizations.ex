@@ -281,7 +281,8 @@ defmodule Estimate.Organizations do
   organization) so a struct from a stale list cannot update a vanished row or
   demote someone who became the owner meanwhile.
 
-  Returns `{:ok, membership} | {:error, :invalid_role} | {:error, :not_found} | {:error, Ecto.Changeset.t()}`.
+  Returns `{:ok, membership} | {:error, :invalid_role} | {:error, :target_is_owner} | {:error, :not_found} | {:error, Ecto.Changeset.t()}`
+  (`:target_is_owner`: the fresh row is the owner's).
   """
   def update_membership_role(%Membership{} = membership, role) do
     if role in Membership.assignable_roles() do
@@ -289,7 +290,7 @@ defmodule Estimate.Organizations do
         Repo.transaction(fn ->
           case lock_membership(membership) do
             nil -> Repo.rollback(:not_found)
-            %Membership{role: "owner"} -> Repo.rollback(:invalid_role)
+            %Membership{role: "owner"} -> Repo.rollback(:target_is_owner)
             fresh -> update_locked_role(fresh, role)
           end
         end)
@@ -747,24 +748,31 @@ defmodule Estimate.Organizations do
     JoinRequest.changeset(%JoinRequest{}, %{user_id: user_id, organization_id: org_id})
   end
 
-  def approve_join_request(%JoinRequest{} = request, reviewer_id) do
-    if request.status != "pending" do
-      {:error, :not_pending}
-    else
-      do_approve_join_request(request, reviewer_id)
-    end
-  end
-
-  defp do_approve_join_request(%JoinRequest{} = request, reviewer_id) do
+  @doc """
+  Approves a pending join request. The row is re-read under lock first (before
+  anything else is touched), so a struct read before another admin approved or
+  rejected the request, or before it was deleted, cannot be approved a second
+  time: answers `{:error, :not_pending}`.
+  """
+  def approve_join_request(%JoinRequest{id: id}, reviewer_id) do
     Ecto.Multi.new()
-    |> Ecto.Multi.update(:request, JoinRequest.review_changeset(request, "approved", reviewer_id))
-    |> Ecto.Multi.run(:existing_membership, fn _repo, _ ->
+    |> Ecto.Multi.run(:locked_request, fn _repo, _ ->
+      case lock_pending_join_request(id) do
+        %JoinRequest{} = locked -> {:ok, locked}
+        nil -> {:error, :not_pending}
+      end
+    end)
+    |> Ecto.Multi.run(:request, fn _repo, %{locked_request: request} ->
+      request |> JoinRequest.review_changeset("approved", reviewer_id) |> Repo.update()
+    end)
+    |> Ecto.Multi.run(:existing_membership, fn _repo, %{locked_request: request} ->
       # The requester may have become a member since requesting (e.g. redeemed
       # an invite code) — approving must resolve the request, not fail on the
       # memberships unique index.
       {:ok, get_user_membership(request.user_id, request.organization_id)}
     end)
-    |> Ecto.Multi.run(:membership, fn _repo, %{existing_membership: existing} ->
+    |> Ecto.Multi.run(:membership, fn _repo,
+                                      %{locked_request: request, existing_membership: existing} ->
       case existing do
         nil ->
           create_membership(%{
@@ -779,7 +787,7 @@ defmodule Estimate.Organizations do
     end)
     |> Repo.transaction()
     |> case do
-      {:ok, %{existing_membership: nil} = result} ->
+      {:ok, %{existing_membership: nil, locked_request: request} = result} ->
         org = get_organization!(request.organization_id)
         set_2fa_deadline_if_needed(result.membership, org)
         {:ok, result}
@@ -787,9 +795,18 @@ defmodule Estimate.Organizations do
       {:ok, result} ->
         {:ok, result}
 
+      {:error, :locked_request, :not_pending, _} ->
+        {:error, :not_pending}
+
       {:error, _op, changeset, _} ->
         {:error, changeset}
     end
+  end
+
+  defp lock_pending_join_request(id) do
+    Repo.one(
+      from(jr in JoinRequest, where: jr.id == ^id and jr.status == "pending", lock: "FOR UPDATE")
+    )
   end
 
   @doc """
@@ -799,13 +816,7 @@ defmodule Estimate.Organizations do
   """
   def reject_join_request(%JoinRequest{id: id}, reviewer_id) do
     Repo.transaction(fn ->
-      locked =
-        Repo.one(
-          from(jr in JoinRequest,
-            where: jr.id == ^id and jr.status == "pending",
-            lock: "FOR UPDATE"
-          )
-        )
+      locked = lock_pending_join_request(id)
 
       with %JoinRequest{} <- locked,
            {:ok, rejected} <-

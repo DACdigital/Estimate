@@ -41,7 +41,7 @@ defmodule Estimate.Organizations.UpdateMembershipRoleTest do
   } do
     Repo.update!(Ecto.Changeset.change(m, role: "owner"))
 
-    assert Organizations.update_membership_role(m, "admin") == {:error, :invalid_role}
+    assert Organizations.update_membership_role(m, "admin") == {:error, :target_is_owner}
     assert Repo.get!(Membership, m.id).role == "owner"
   end
 

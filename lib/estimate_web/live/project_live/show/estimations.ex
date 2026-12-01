@@ -124,6 +124,9 @@ defmodule EstimateWeb.ProjectLive.Show.Estimations do
                |> assign(:current_estimation, current_estimation)
                |> put_flash(:info, "Estimation restored")}
 
+            {:error, :not_found} ->
+              {:noreply, trash_row_gone(socket)}
+
             {:error, _} ->
               {:noreply, put_flash(socket, :error, "Could not restore estimation")}
           end
@@ -156,6 +159,9 @@ defmodule EstimateWeb.ProjectLive.Show.Estimations do
                |> assign(:permanently_deleting, nil)
                |> put_flash(:info, "Estimation permanently deleted")}
 
+            {:error, :not_found} ->
+              {:noreply, trash_row_gone(socket)}
+
             {:error, _} ->
               {:noreply,
                socket
@@ -170,5 +176,16 @@ defmodule EstimateWeb.ProjectLive.Show.Estimations do
            |> assign(:permanently_deleting, nil)}
       end
     end)
+  end
+
+  # Purged or restored elsewhere meanwhile: say so and refresh both lists so the stale row goes.
+  defp trash_row_gone(socket) do
+    project_id = socket.assigns.project.id
+
+    socket
+    |> assign(:estimations, EstimationEngine.list_estimations(project_id, socket.assigns.org_id))
+    |> assign(:deleted_estimations, EstimationEngine.list_deleted_estimations(project_id))
+    |> assign(:permanently_deleting, nil)
+    |> put_flash(:error, "This estimation is no longer in the trash")
   end
 end

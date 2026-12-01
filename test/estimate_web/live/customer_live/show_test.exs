@@ -99,12 +99,24 @@ defmodule EstimateWeb.CustomerLive.ShowTest do
              )
     end
 
-    test "a customer of another organization raises instead of rendering", ctx do
+    test "a customer of another organization answers 'Customer not found'", ctx do
       %{organization: other} = user_with_organization_fixture()
       foreign = customer_fixture(other, %{"name" => "Foreign"})
 
-      assert_raise Ecto.NoResultsError, fn ->
-        live(log_in_user(ctx.conn, ctx.owner), show_path(ctx.org, foreign))
+      assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+               live(log_in_user(ctx.conn, ctx.owner), show_path(ctx.org, foreign))
+
+      assert to == ~p"/org/#{ctx.org.id}/customers"
+      assert flash["error"] == "Customer not found"
+    end
+
+    test "an unknown or malformed customer id answers 'Customer not found'", ctx do
+      for id <- [Ecto.UUID.generate(), "not-a-uuid"] do
+        assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+                 live(log_in_user(ctx.conn, ctx.owner), ~p"/org/#{ctx.org.id}/customers/#{id}")
+
+        assert to == ~p"/org/#{ctx.org.id}/customers"
+        assert flash["error"] == "Customer not found"
       end
     end
 

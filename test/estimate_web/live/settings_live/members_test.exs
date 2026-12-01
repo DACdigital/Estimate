@@ -369,6 +369,23 @@ defmodule EstimateWeb.SettingsLive.MembersTest do
       assert Organizations.get_user_membership(other.id, org.id).role == "admin"
     end
 
+    test "a member who became an owner meanwhile: own message, role unchanged, roster refreshed",
+         %{conn: conn, org: org, owner: owner} do
+      %{user: other, membership: m} = add_member(org, "member")
+      {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
+      assert Enum.find(assigns(lv).members, &(&1.id == m.id)).role == "member"
+
+      # another admin made them an owner while this page was open
+      Estimate.Repo.update!(Ecto.Changeset.change(m, role: "owner"))
+
+      render_click(lv, "change_member_role", %{"id" => m.id, "role" => "admin"})
+
+      assert has_element?(lv, "#flash-error", "An owner's role cannot be changed here")
+      refute has_element?(lv, "#flash-error", "Invalid role")
+      assert Organizations.get_user_membership(other.id, org.id).role == "owner"
+      assert Enum.find(assigns(lv).members, &(&1.id == m.id)).role == "owner"
+    end
+
     test "flashes Invalid role for a non-assignable role", %{conn: conn, org: org, owner: owner} do
       %{membership: m} = add_member(org, "member")
       {:ok, lv, _html} = live(log_in_user(conn, owner), path_for(org.id))
