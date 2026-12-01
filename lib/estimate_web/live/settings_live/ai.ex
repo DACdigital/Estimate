@@ -300,11 +300,16 @@ defmodule EstimateWeb.SettingsLive.Ai do
   defp maybe_fetch_balance(socket, org) do
     if org.encrypted_openrouter_api_key do
       assign_async(socket, :ai_balance, fn ->
-        api_key = Organizations.get_decrypted_api_key(org)
+        # read fresh: the key may have been removed since `org` was loaded
+        case Organizations.get_decrypted_api_key(org) do
+          nil ->
+            {:ok, %{ai_balance: nil}}
 
-        case OpenRouter.get_key_info(api_key) do
-          {:ok, info} -> {:ok, %{ai_balance: info}}
-          {:error, _} -> {:ok, %{ai_balance: :invalid}}
+          api_key ->
+            case OpenRouter.get_key_info(api_key) do
+              {:ok, info} -> {:ok, %{ai_balance: info}}
+              {:error, _} -> {:ok, %{ai_balance: :invalid}}
+            end
         end
       end)
     else

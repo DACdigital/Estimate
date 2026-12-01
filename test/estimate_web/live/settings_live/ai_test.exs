@@ -341,6 +341,25 @@ defmodule EstimateWeb.SettingsLive.AiTest do
       refute_received {:openrouter_called, _}
     end
 
+    test "a key removed behind the page's back triggers no balance lookup on the next save", %{
+      conn: conn,
+      org: org
+    } do
+      {:ok, lv, _} = live(conn, ai_path(org))
+      assert render_async(lv) =~ "Connected"
+      assert_received {:openrouter_called, "/api/v1/key"}
+
+      {:ok, _} = org |> Repo.reload!() |> Organizations.clear_ai_key()
+
+      html = save_form(lv, %{"openrouter_model" => "acme/model-y"})
+      assert html =~ "AI settings saved"
+      render_async(lv)
+
+      assert Repo.reload!(org).openrouter_model == "acme/model-y"
+      refute_received {:openrouter_called, _}
+      refute render(lv) =~ "Connected"
+    end
+
     test "cancelling keeps the key", %{conn: conn, org: org} do
       {:ok, lv, _} = live(conn, ai_path(org))
       lv |> element("#remove-ai-key") |> render_click()

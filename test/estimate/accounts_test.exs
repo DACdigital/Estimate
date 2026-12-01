@@ -265,7 +265,7 @@ defmodule Estimate.AccountsTest do
       existing = membership_fixture(requester, org)
 
       {:ok, org} =
-        Organizations.update_organization(org, %{
+        Organizations.update_security_settings(org, %{
           enforce_2fa: true,
           enforce_2fa_grace_period_days: 30
         })

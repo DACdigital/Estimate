@@ -1,7 +1,7 @@
 defmodule Estimate.AccessBroadcastTest do
-  # Subscribes the test process to the per-user access topics: a change of a
-  # role, a membership or a collaborator row must tell the affected users, and
-  # only after it committed.
+  # Subscribes the test process to the per-user access topics: a successful
+  # change of a role, a membership or a collaborator row broadcasts to the
+  # affected users; a refused one broadcasts nothing.
   use Estimate.DataCase, async: true
 
   import Estimate.AccountsFixtures
