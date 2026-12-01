@@ -386,22 +386,22 @@ defmodule EstimateWeb.UserLive.AccountSettings do
   def handle_event("disable_totp", %{"code" => code}, socket) do
     user = socket.assigns.current_user
 
-    with {:ok, secret} <- Totp.get_decrypted_secret(user),
-         {:ok, _user} <- Totp.verify_code_or_backup(user, secret, String.trim(code)) do
-      case Totp.disable_totp(user) do
-        {:ok, updated_user} ->
-          {:noreply,
-           socket
-           |> assign(:current_user, updated_user)
-           |> assign(:totp_enabled, false)
-           |> assign(:show_disable_form, false)
-           |> put_flash(:info, "Two-factor authentication disabled")}
+    case Totp.verify_code_or_backup(user, String.trim(code)) do
+      {:ok, _user} ->
+        case Totp.disable_totp(user) do
+          {:ok, updated_user} ->
+            {:noreply,
+             socket
+             |> assign(:current_user, updated_user)
+             |> assign(:totp_enabled, false)
+             |> assign(:show_disable_form, false)
+             |> put_flash(:info, "Two-factor authentication disabled")}
 
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, "Failed to disable 2FA")}
-      end
-    else
-      _ ->
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Failed to disable 2FA")}
+        end
+
+      _invalid ->
         {:noreply, put_flash(socket, :error, "Invalid code")}
     end
   end

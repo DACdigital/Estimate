@@ -52,80 +52,87 @@ defmodule EstimateWeb.UserLive.TotpVerificationTest do
     end
   end
 
-  describe "backup-code toggle" do
+  describe "panel switch" do
     setup %{conn: conn} do
       %{user: user} = user_with_totp_fixture()
       {:ok, lv, _html} = live(pending_conn(conn, user), ~p"/users/two-factor")
       %{lv: lv}
     end
 
-    # Both forms are always rendered (no container changes identity on toggle), so the
-    # browser never has to match a skipped submit button against a replaced form.
-    test "both forms and both Verify buttons exist in every mode", %{lv: lv} do
-      toggle = element(lv, ~s(button[phx-click="toggle_backup"]))
+    defp commands(lv, button_id) do
+      lv
+      |> element(button_id)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("button")
+      |> LazyHTML.attribute("phx-click")
+      |> hd()
+      |> Jason.decode!()
+    end
 
-      for _ <- 1..3 do
-        assert has_element?(lv, "#totp_form button[type=submit]")
-        assert has_element?(lv, "#totp_form_backup button[type=submit]")
-        assert has_element?(lv, ~s(#totp_form[phx-update="ignore"]))
-        assert has_element?(lv, ~s(#totp_form_backup[phx-update="ignore"]))
-        render_click(toggle)
+    # Both forms are always rendered (no container changes identity), so the browser never has
+    # to match a skipped submit button against a replaced form.
+    test "initial render: code panel visible, backup panel hidden, both forms complete", %{
+      lv: lv
+    } do
+      refute has_element?(lv, "#totp-code-panel.hidden")
+      assert has_element?(lv, "#totp-backup-panel.hidden")
+
+      for form <- ["#totp_form", "#totp_form_backup"] do
+        assert has_element?(lv, ~s(#{form}[action="/users/two-factor/verify"][method="post"]))
+        assert has_element?(lv, ~s(#{form}[phx-update="ignore"]))
+        assert has_element?(lv, ~s(#{form} input[name="_csrf_token"]))
+        assert has_element?(lv, ~s(#{form} input[name="code"]))
+        assert has_element?(lv, "#{form} button[type=submit]")
       end
     end
 
-    test "exactly one panel is hidden per mode", %{lv: lv} do
-      assert has_element?(lv, "#totp-backup-panel.hidden")
-      refute has_element?(lv, "#totp-code-panel.hidden")
-
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
-
-      assert has_element?(lv, "#totp-code-panel.hidden")
-      refute has_element?(lv, "#totp-backup-panel.hidden")
-
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
-
-      assert has_element?(lv, "#totp-backup-panel.hidden")
-      refute has_element?(lv, "#totp-code-panel.hidden")
-    end
-
-    test "each form has its own csrf token, code field, and only the code form autofocuses",
+    test "input attributes: 6-digit input autofocuses, backup input fits an 8-character code",
          %{lv: lv} do
-      for id <- ["#totp_form", "#totp_form_backup"] do
-        assert has_element?(lv, ~s(#{id} input[name="_csrf_token"]))
-        assert has_element?(lv, ~s(#{id} input[name="code"]))
-      end
-
-      assert has_element?(lv, "#totp_form input[autofocus]")
-      refute has_element?(lv, "#totp_form_backup input[autofocus]")
-    end
-
-    test "backup mode renders an input that fits an 8-character code; toggling back restores the 6-digit one",
-         %{lv: lv} do
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+      assert has_element?(
+               lv,
+               ~s(#totp_form input[name="code"][maxlength="6"][inputmode="numeric"][autofocus])
+             )
 
       assert has_element?(lv, ~s(#totp_form_backup input[name="code"][placeholder="Backup code"]))
       refute has_element?(lv, "#totp_form_backup input[maxlength]")
       refute has_element?(lv, "#totp_form_backup input[inputmode]")
-      assert has_element?(lv, ~s(#totp_form_backup[action="/users/two-factor/verify"]))
-
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
-
-      assert has_element?(
-               lv,
-               ~s(#totp_form input[name="code"][maxlength="6"][inputmode="numeric"])
-             )
+      refute has_element?(lv, "#totp_form_backup input[autofocus]")
     end
 
-    test "flips the toggle label between the two modes", %{lv: lv} do
-      assert has_element?(lv, ~s(button[phx-click="toggle_backup"]), "Use a backup code")
+    test "each switch button lives outside the forms, inside its own panel", %{lv: lv} do
+      assert has_element?(lv, "#totp-code-panel #totp-use-backup", "Use a backup code")
+      assert has_element?(lv, "#totp-backup-panel #totp-use-code", "Use authenticator code")
+      refute has_element?(lv, "form #totp-use-backup")
+      refute has_element?(lv, "form #totp-use-code")
+    end
 
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+    # Focus cannot be observed by LiveViewTest (the browser check covers it). Here: absolute
+    # commands in this order - hide own panel, show the other (so the input is visible), focus.
+    test "the switch buttons carry exactly the absolute client-side commands", %{lv: lv} do
+      assert commands(lv, "#totp-use-backup") == [
+               ["add_class", %{"names" => ["hidden"], "to" => "#totp-code-panel"}],
+               ["remove_class", %{"names" => ["hidden"], "to" => "#totp-backup-panel"}],
+               ["focus", %{"to" => "#totp_form_backup input[name=code]"}]
+             ]
 
-      assert has_element?(lv, ~s(button[phx-click="toggle_backup"]), "Use authenticator code")
+      assert commands(lv, "#totp-use-code") == [
+               ["add_class", %{"names" => ["hidden"], "to" => "#totp-backup-panel"}],
+               ["remove_class", %{"names" => ["hidden"], "to" => "#totp-code-panel"}],
+               ["focus", %{"to" => "#totp_form input[name=code]"}]
+             ]
+    end
 
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
+    test "the server holds no mode: a forged toggle event changes nothing", %{lv: lv} do
+      before = render(lv)
 
-      assert has_element?(lv, ~s(button[phx-click="toggle_backup"]), "Use a backup code")
+      log = ExUnit.CaptureLog.capture_log(fn -> render_hook(lv, "toggle_backup", %{}) end)
+
+      assert log =~ "unhandled event"
+
+      assert render(lv) == before
+      assert has_element?(lv, "#totp-backup-panel.hidden")
+      refute has_element?(lv, "#totp-code-panel.hidden")
     end
   end
 
@@ -159,13 +166,12 @@ defmodule EstimateWeb.UserLive.TotpVerificationTest do
       assert has_element?(lv, "#totp_form")
     end
 
-    test "a backup code posted through the toggled form's own action and field names logs in", %{
+    test "a backup code posted through the backup form's own action and field names logs in", %{
       conn: conn,
       user: user,
       backup: backup
     } do
       {:ok, lv, _html} = live(conn, ~p"/users/two-factor")
-      lv |> element(~s(button[phx-click="toggle_backup"])) |> render_click()
 
       form = lv |> element("#totp_form_backup") |> render() |> LazyHTML.from_fragment()
       [action] = form |> LazyHTML.query("form") |> LazyHTML.attribute("action")

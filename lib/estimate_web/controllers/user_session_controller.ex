@@ -62,8 +62,7 @@ defmodule EstimateWeb.UserSessionController do
         code = String.trim(code)
 
         with :ok <- attempt_allowed(user),
-             {:ok, secret} <- Totp.get_decrypted_secret(user),
-             {:ok, user} <- Totp.verify_code_or_backup(user, secret, code) do
+             {:ok, user} <- Totp.verify_code_or_backup(user, code) do
           remember_params = UserAuth.pending_2fa_remember_me_params(conn)
           RateLimit.reset(:totp_attempt, user.id)
 

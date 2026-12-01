@@ -200,6 +200,61 @@ defmodule EstimateWeb.UserSessionControllerTest do
     end
   end
 
+  describe "POST /users/two-factor/verify when the stored TOTP secret cannot be decrypted" do
+    import ExUnit.CaptureLog
+
+    setup %{conn: conn} do
+      %{user: user, backup_codes: [code | _]} = user_with_totp_fixture()
+      user = corrupt_totp_secret(user)
+
+      pending =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => @password}
+        })
+
+      %{user: user, code: code, pending: pending}
+    end
+
+    test "a valid backup code logs in and is consumed", %{
+      user: user,
+      code: code,
+      pending: pending
+    } do
+      capture_log(fn ->
+        logged_in = post(pending, ~p"/users/two-factor/verify", %{"code" => code})
+        assert get_session(logged_in, :user_token)
+        assert redirected_to(logged_in) == ~p"/organizations"
+
+        again =
+          build_conn()
+          |> post(~p"/users/log_in", %{
+            "user" => %{"email" => user.email, "password" => @password}
+          })
+          |> post(~p"/users/two-factor/verify", %{"code" => code})
+
+        refute get_session(again, :user_token)
+        assert Phoenix.Flash.get(again.assigns.flash, :error) =~ "Invalid verification code"
+      end)
+    end
+
+    test "a wrong code is refused and the attempt limit still locks the session out", %{
+      pending: pending,
+      code: code
+    } do
+      capture_log(fn ->
+        for _ <- 1..5 do
+          c = post(pending, ~p"/users/two-factor/verify", %{"code" => "000000"})
+          refute get_session(c, :user_token)
+          assert Phoenix.Flash.get(c.assigns.flash, :error) =~ "Invalid verification code"
+        end
+
+        locked = post(pending, ~p"/users/two-factor/verify", %{"code" => code})
+        refute get_session(locked, :user_token)
+        assert Phoenix.Flash.get(locked.assigns.flash, :error) =~ "Too many failed attempts"
+      end)
+    end
+  end
+
   describe "GET /" do
     test "anonymous visitors are sent to log in", %{conn: conn} do
       assert redirected_to(get(conn, ~p"/")) == ~p"/users/log_in"

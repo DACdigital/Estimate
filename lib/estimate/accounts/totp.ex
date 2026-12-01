@@ -157,7 +157,19 @@ defmodule Estimate.Accounts.Totp do
     end
   end
 
-  def verify_code_or_backup(%User{} = user, secret, code) do
+  @doc """
+  Accepts a valid TOTP code, or else a valid single-use backup code. The stored secret is
+  decrypted here; when it is missing or cannot be read, only a backup code can succeed, so a
+  user is never locked out by an unreadable secret.
+  """
+  def verify_code_or_backup(%User{} = user, code) do
+    case get_decrypted_secret(user) do
+      {:ok, secret} -> verify_code_or_backup_with(user, secret, code)
+      {:error, _reason} -> consume_backup_code(user, code)
+    end
+  end
+
+  defp verify_code_or_backup_with(user, secret, code) do
     case verify_code(user, secret, code) do
       {:ok, user} -> {:ok, user}
       :error -> consume_backup_code(user, code)

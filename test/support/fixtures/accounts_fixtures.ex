@@ -121,6 +121,13 @@ defmodule Estimate.AccountsFixtures do
     Estimate.Accounts.get_user!(user.id)
   end
 
+  @doc "Overwrites the stored TOTP secret with bytes that cannot be decrypted (backup codes stay intact)."
+  def corrupt_totp_secret(user) do
+    user
+    |> Ecto.Changeset.change(encrypted_totp_secret: :crypto.strong_rand_bytes(32))
+    |> Estimate.Repo.update!()
+  end
+
   @doc "A valid pending invite for `organization`, created by `inviter`."
   def invite_fixture(organization, inviter, attrs \\ %{}) do
     attrs = Enum.into(attrs, %{email: unique_user_email(), role: "member"})

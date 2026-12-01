@@ -70,9 +70,34 @@ defmodule Estimate.Accounts.TotpTest do
   end
 
   test "verify_code_or_backup falls back to a single-use backup code" do
-    %{user: user, secret: secret, backup_codes: [code | _]} = user_with_totp_fixture()
-    assert {:ok, user} = Totp.verify_code_or_backup(user, secret, code)
-    assert :error = Totp.verify_code_or_backup(user, secret, code)
+    %{user: user, backup_codes: [code | _]} = user_with_totp_fixture()
+    assert {:ok, user} = Totp.verify_code_or_backup(user, code)
+    assert :error = Totp.verify_code_or_backup(user, code)
+  end
+
+  test "verify_code_or_backup accepts a current TOTP code" do
+    %{user: user, secret: secret} = user_with_totp_fixture()
+    user = backdate_totp_last_used_at(user)
+    assert {:ok, _} = Totp.verify_code_or_backup(user, valid_totp_code(secret))
+  end
+
+  test "verify_code_or_backup falls back to backup codes when the secret cannot be decrypted" do
+    %{user: user, backup_codes: [code | _]} = user_with_totp_fixture()
+    user = corrupt_totp_secret(user)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert :error = Totp.verify_code_or_backup(user, "000000")
+        assert {:ok, user} = Totp.verify_code_or_backup(user, code)
+        assert :error = Totp.verify_code_or_backup(user, code)
+      end)
+
+    assert log =~ "decrypt"
+  end
+
+  test "verify_code_or_backup works for a user without a stored secret" do
+    user = user_fixture()
+    assert :error = Totp.verify_code_or_backup(user, "000000")
   end
 
   test "users.totp_last_used_at exists and is nullable" do

@@ -254,6 +254,24 @@ defmodule EstimateWeb.UserLive.AccountSettingsTest do
       assert is_nil(updated.totp_backup_codes)
     end
 
+    test "a backup code disables 2FA even when the stored secret cannot be decrypted", %{
+      conn: conn
+    } do
+      %{user: user, backup_codes: [code | _]} = user_with_totp_fixture()
+      user = corrupt_totp_secret(user)
+      {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")
+      lv |> element(~s(button[phx-click="show_disable_form"])) |> render_click()
+
+      html =
+        ExUnit.CaptureLog.with_log(fn ->
+          lv |> form(~s(form[phx-submit="disable_totp"]), %{"code" => code}) |> render_submit()
+        end)
+        |> elem(0)
+
+      assert html =~ "Two-factor authentication disabled"
+      refute User.totp_enabled?(Accounts.get_user!(user.id))
+    end
+
     test "a blank or unknown code is refused and 2FA stays on", %{conn: conn} do
       %{user: user} = user_with_totp_fixture()
       {:ok, lv, _} = live(log_in_user(conn, user), ~p"/account")

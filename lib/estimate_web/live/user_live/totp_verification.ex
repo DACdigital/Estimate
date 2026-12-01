@@ -10,12 +10,17 @@ defmodule EstimateWeb.UserLive.TotpVerification do
       </.auth_header>
 
       <%!--
-        Both forms are always rendered; the mode only hides one panel. A form whose id changed
+        Both forms are always rendered; switching only hides one panel. A form whose id changed
         would be inserted as a new node and its skipped <.auth_submit> placeholder never matched
-        to the old button, leaving no Verify button. phx-update="ignore" keeps a typed code
-        from being wiped by a re-render (these are plain POST forms, not LiveView forms).
+        to the old button, leaving no Verify button ([B38]). phx-update="ignore" keeps a typed
+        code from being wiped by a re-render (these are plain POST forms, not LiveView forms).
+
+        The switch is client-only and holds no server state: each button's commands are absolute
+        (hide this panel, show the other, focus its input), so a double click, a reconnect or a
+        remount cannot leave the visible panel out of step with anything. The server always
+        renders the initial state (code panel visible, backup panel hidden).
       --%>
-      <div id="totp-code-panel" class={[@use_backup && "hidden"]}>
+      <div id="totp-code-panel">
         <form
           action={~p"/users/two-factor/verify"}
           method="post"
@@ -36,9 +41,20 @@ defmodule EstimateWeb.UserLive.TotpVerification do
           />
           <.auth_submit>Verify</.auth_submit>
         </form>
+
+        <div class="mt-6 text-center">
+          <button
+            id="totp-use-backup"
+            type="button"
+            phx-click={show_panel("#totp-code-panel", "#totp-backup-panel", "#totp_form_backup")}
+            class="text-sm text-base-content/60 hover:text-base-content transition-colors"
+          >
+            Use a backup code
+          </button>
+        </div>
       </div>
 
-      <div id="totp-backup-panel" class={[!@use_backup && "hidden"]}>
+      <div id="totp-backup-panel" class="hidden">
         <form
           action={~p"/users/two-factor/verify"}
           method="post"
@@ -56,15 +72,17 @@ defmodule EstimateWeb.UserLive.TotpVerification do
           />
           <.auth_submit>Verify</.auth_submit>
         </form>
-      </div>
 
-      <div class="mt-6 text-center">
-        <button
-          phx-click="toggle_backup"
-          class="text-sm text-base-content/60 hover:text-base-content transition-colors"
-        >
-          {if @use_backup, do: "Use authenticator code", else: "Use a backup code"}
-        </button>
+        <div class="mt-6 text-center">
+          <button
+            id="totp-use-code"
+            type="button"
+            phx-click={show_panel("#totp-backup-panel", "#totp-code-panel", "#totp_form")}
+            class="text-sm text-base-content/60 hover:text-base-content transition-colors"
+          >
+            Use authenticator code
+          </button>
+        </div>
       </div>
 
       <p class="mt-8 text-center">
@@ -79,16 +97,16 @@ defmodule EstimateWeb.UserLive.TotpVerification do
     """
   end
 
-  @impl true
-  def mount(_params, _session, socket) do
-    {:ok,
-     socket
-     |> assign(:page_title, "Two-Factor Authentication")
-     |> assign(:use_backup, false)}
+  # Absolute commands: hide `from`, show `to`, then focus the code input of `form` (the panel
+  # is already visible when the focus runs; a hidden input cannot take focus).
+  defp show_panel(from, to, form) do
+    JS.add_class("hidden", to: from)
+    |> JS.remove_class("hidden", to: to)
+    |> JS.focus(to: form <> " input[name=code]")
   end
 
   @impl true
-  def handle_event("toggle_backup", _params, socket) do
-    {:noreply, assign(socket, :use_backup, !socket.assigns.use_backup)}
+  def mount(_params, _session, socket) do
+    {:ok, assign(socket, :page_title, "Two-Factor Authentication")}
   end
 end
