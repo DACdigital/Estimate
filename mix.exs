@@ -32,6 +32,8 @@ defmodule Estimate.MixProject do
           EstimateWeb.EstimatorLiveHelpers,
           Estimate.TestSupport.GoogleStrategyStub,
           Estimate.TestSupport.SMTPAdapterStub,
+          Estimate.TestSupport.SMTPTLSRelay,
+          Estimate.TestSupport.SMTPImplicitTLSSession,
           EstimateWeb.TestSupport.SafeEventsBareLive,
           EstimateWeb.TestSupport.SafeEventsDeepLive,
           EstimateWeb.TestSupport.SafeEventsOwnHeadLive,

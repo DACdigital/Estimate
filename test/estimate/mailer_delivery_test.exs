@@ -76,6 +76,139 @@ defmodule Estimate.MailerDeliveryTest do
       assert config[:ssl] == true
     end
 
+    test "STARTTLS (default port 587): the certificate and host name are verified through tls_options" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{})
+
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+
+      tls = config[:tls_options]
+      assert tls[:verify] == :verify_peer
+      assert [_ | _] = tls[:cacerts]
+      assert tls[:server_name_indication] == ~c"smtp.example.com"
+      assert tls[:versions] == [:"tlsv1.2", :"tlsv1.3"]
+      assert tls[:depth] > 0
+      assert [match_fun: match_fun] = tls[:customize_hostname_check]
+      assert is_function(match_fun, 2)
+      # no TLS options on the plain TCP connect that precedes the upgrade
+      refute Keyword.has_key?(config, :sockopts)
+    end
+
+    test "implicit TLS (port 465): the same verification is passed as sockopts, the initial ssl:connect" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{"smtp_port" => "465"})
+
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+
+      assert config[:ssl] == true
+      # already encrypted: gen_smtp must not demand a STARTTLS offer (missing_requirement)
+      assert config[:tls] == :never
+      assert config[:sockopts] == config[:tls_options]
+      assert config[:sockopts][:verify] == :verify_peer
+      assert config[:sockopts][:server_name_indication] == ~c"smtp.example.com"
+      assert [_ | _] = config[:sockopts][:cacerts]
+    end
+
+    test "the trust store is the injected one when set, the operating system's otherwise" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{})
+      previous = Application.get_env(:estimate, :smtp_cacerts)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:estimate, :smtp_cacerts, previous),
+          else: Application.delete_env(:estimate, :smtp_cacerts)
+      end)
+
+      Application.put_env(:estimate, :smtp_cacerts, [:injected])
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+      assert config[:tls_options][:cacerts] == [:injected]
+
+      Application.put_env(:estimate, :smtp_cacerts, fn -> [:loaded] end)
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+      assert config[:tls_options][:cacerts] == [:loaded]
+
+      # unset: whatever the system loader gives (on a host without a CA store: an error)
+      Application.delete_env(:estimate, :smtp_cacerts)
+
+      expected =
+        try do
+          {:ok, :public_key.cacerts_get()}
+        rescue
+          _ -> {:error, :no_trust_store}
+        end
+
+      case {expected, Mailer.deliver_with_org_smtp(email(), org)} do
+        {{:ok, cacerts}, {:ok, _}} ->
+          assert_receive {:smtp_delivery, _, config}
+          assert config[:tls_options][:cacerts] == cacerts
+
+        {{:error, :no_trust_store}, result} ->
+          assert result == {:error, :no_trust_store}
+      end
+    end
+
+    test "a trust store that cannot be loaded is a delivery error; the adapter is not called" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{})
+      previous = Application.get_env(:estimate, :smtp_cacerts)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:estimate, :smtp_cacerts, previous),
+          else: Application.delete_env(:estimate, :smtp_cacerts)
+      end)
+
+      Application.put_env(:estimate, :smtp_cacerts, fn -> raise "no store" end)
+
+      assert {:error, :no_trust_store} = Mailer.deliver_with_org_smtp(email(), org)
+      refute_received {:smtp_delivery, _, _}
+
+      assert Mailer.describe_error(:no_trust_store) ==
+               "The system's certificate store could not be loaded"
+    end
+
+    test "the relay is the configured host: no MX lookup, on 587 and on 465" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+
+      for attrs <- [%{}, %{"smtp_port" => "465"}] do
+        assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org_with_smtp(attrs))
+        assert_receive {:smtp_delivery, _, config}
+        assert config[:no_mx_lookups] == true
+      end
+    end
+
+    test "a trailing dot of the host name is not part of the name checked against the certificate" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{"smtp_host" => "smtp.example.com."})
+
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+      # connects to the host as stored, verifies the name without the dot
+      assert config[:relay] == "smtp.example.com."
+      assert config[:tls_options][:server_name_indication] == ~c"smtp.example.com"
+    end
+
+    test "the verify_fun rejects a bad certificate and accepts the rest of the path" do
+      SMTPAdapterStub.stub({:ok, "queued"})
+      org = org_with_smtp(%{})
+
+      assert {:ok, _} = Mailer.deliver_with_org_smtp(email(), org)
+      assert_receive {:smtp_delivery, _, config}
+      {verify_fun, state} = config[:tls_options][:verify_fun]
+
+      assert {:fail, {:bad_cert, :unknown_ca}} =
+               verify_fun.(:cert, {:bad_cert, :unknown_ca}, state)
+
+      assert {:unknown, ^state} = verify_fun.(:cert, {:extension, :ext}, state)
+      assert {:valid, ^state} = verify_fun.(:cert, :valid, state)
+      assert {:valid, ^state} = verify_fun.(:cert, :valid_peer, state)
+    end
+
     test "an adapter error is returned unchanged and describes without leaking" do
       reason = {:retries_exceeded, {:permanent_failure, ~c"smtp.example.com", :auth_failed}}
       SMTPAdapterStub.stub({:error, reason})

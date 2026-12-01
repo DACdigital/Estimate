@@ -22,6 +22,8 @@ defmodule Estimate.MailerTest do
      "could not connect to the SMTP server"},
     {{:no_more_hosts, {:permanent_failure, @host, :auth_failed}},
      "the SMTP server rejected the username or password"},
+    {:certificate_rejected, "The mail server's certificate could not be verified"},
+    {:no_trust_store, "The system's certificate store could not be loaded"},
     {{:retries_exceeded, {:temporary_failure, @host, :tls_failed}},
      "the TLS handshake with the SMTP server failed"},
     {{:no_more_hosts, {:permanent_failure, @host, :ssl_not_started}},
