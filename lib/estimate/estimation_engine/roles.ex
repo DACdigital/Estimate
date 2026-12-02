@@ -40,10 +40,13 @@ defmodule Estimate.EstimationEngine.Roles do
   end
 
   def reorder_roles(estimation_id, role_ids) do
-    with :ok <- Repo.reorder_children(EstimationRole, :estimation_id, estimation_id, role_ids) do
-      Helpers.announce_change(estimation_id, {:roles_reordered, role_ids})
-      :ok
-    end
+    Repo.ensure_org_context(fn ->
+      with :ok <-
+             Repo.reorder_children(EstimationRole, :estimation_id, estimation_id, role_ids) do
+        Helpers.announce_change(estimation_id, {:roles_reordered, role_ids})
+        :ok
+      end
+    end)
   end
 
   def get_role!(id, org_id) do

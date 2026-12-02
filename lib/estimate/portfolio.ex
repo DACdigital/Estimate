@@ -66,6 +66,25 @@ defmodule Estimate.Portfolio do
     end)
   end
 
+  @doc """
+  Projects the user collaborates on with an editing role, latest first. Org
+  admins may edit every project: use `list_projects/3` for them.
+  """
+  def list_user_edit_projects(user_id, org_id) do
+    Repo.ensure_org_context(fn ->
+      from(p in Project,
+        join: pc in ProjectCollaborator,
+        on: pc.project_id == p.id,
+        where:
+          pc.user_id == ^user_id and p.organization_id == ^org_id and
+            pc.role in ^ProjectCollaborator.edit_roles(),
+        preload: [:customer],
+        order_by: [desc: p.updated_at]
+      )
+      |> Repo.all()
+    end)
+  end
+
   defp maybe_filter_status(query, nil), do: query
   defp maybe_filter_status(query, status), do: from(p in query, where: p.status == ^status)
 

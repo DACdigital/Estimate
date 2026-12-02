@@ -10,7 +10,7 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
   import Estimate.MCPTestHelpers
 
   alias Estimate.{EstimationEngine, Portfolio}
-  alias Estimate.EstimationEngine.{Estimation, EstimationRole, Estimations}
+  alias Estimate.EstimationEngine.{Estimation, EstimationRole, Estimations, Helpers}
   alias EstimateWeb.MCP.Tools.SetTaskEffort
 
   @two_hours 2 * 3600
@@ -228,6 +228,54 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
     test "touch_activity/1 returns :ok for an unknown id", _ctx do
       assert :ok = Estimations.touch_activity(Ecto.UUID.generate())
     end
+
+    test "touch_activity/1 swallows a failure (malformed id) and returns :ok", _ctx do
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok = Estimations.touch_activity("not-a-uuid")
+        end)
+
+      assert log =~ "touch_activity failed"
+    end
+
+    test "the broadcast is delivered even when the activity touch fails", ctx do
+      # A malformed id makes the touch raise (and be swallowed); the event goes
+      # out first. broadcast_from excludes the sender, so announce from a task.
+      :ok = EstimationEngine.subscribe("not-a-uuid")
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        Task.async(fn -> Helpers.announce_change("not-a-uuid", {:probe, ctx.epic.id}) end)
+        |> Task.await()
+      end)
+
+      assert_received {:probe, _}
+    end
+
+    test "the broadcast goes out before the touch statement", ctx do
+      :ok = EstimationEngine.subscribe(ctx.estimation.id)
+      age(ctx.estimation.id)
+      parent = self()
+
+      # Telemetry runs in the announcing process: the UPDATE reports itself to
+      # the test process, and the mailbox order is the order of sending.
+      handler_id = {__MODULE__, make_ref()}
+
+      :telemetry.attach(
+        handler_id,
+        [:estimate, :repo, :query],
+        fn _event, _m, %{query: sql}, _config ->
+          if sql =~ ~s(UPDATE "estimations"), do: send(parent, {:touch_ran, self()})
+        end,
+        nil
+      )
+
+      Task.async(fn -> Helpers.announce_change(ctx.estimation.id, {:probe, 1}) end)
+      |> Task.await()
+
+      :telemetry.detach(handler_id)
+
+      assert {:messages, [{:probe, 1}, {:touch_ran, _}]} = Process.info(self(), :messages)
+    end
   end
 
   describe "statement order" do
@@ -238,7 +286,11 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
       :telemetry.attach(
         handler_id,
         [:estimate, :repo, :query],
-        fn _event, _measurements, %{query: sql}, _config -> send(test_pid, {:sql, sql}) end,
+        fn _event, _measurements, %{query: sql}, _config ->
+          # The handler runs in the process that issued the statement: keep only
+          # the test process's own (async re-indexing issues its own begin/commit).
+          if self() == test_pid, do: send(test_pid, {:sql, sql})
+        end,
         nil
       )
 
@@ -286,6 +338,19 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
       assert edit && touch
       assert edit < touch
       assert depth_before(statements, touch) == 0
+    end
+
+    test "a reorder pays one org context for reorder and touch together", ctx do
+      act_as(ctx.org, ctx.owner)
+
+      statements =
+        capture_sql(fn ->
+          :ok =
+            EstimationEngine.reorder_epics(ctx.estimation.id, [ctx.other_epic.id, ctx.epic.id])
+        end)
+
+      # one set + one restore, not one pair for the reorder and another for the touch
+      assert Enum.count(statements, &(&1 =~ "set_config")) == 2
     end
 
     test "create_task_with_estimates: UPDATE estimations comes after the transaction commits",
@@ -352,19 +417,19 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
 
       ids = fn list -> Enum.map(list, & &1.id) end
 
-      assert ids.(EstimationEngine.list_recent_estimations_for_org(ctx.org.id)) == [
+      assert ids.(Estimations.list_estimations_for_org(ctx.org.id)) == [
                newer.id,
                old.id
              ]
 
       {:ok, _} = EstimationEngine.upsert_task_estimate(ctx.task.id, ctx.role.id, %{hours: "12"})
 
-      assert ids.(EstimationEngine.list_recent_estimations_for_org(ctx.org.id)) == [
+      assert ids.(Estimations.list_estimations_for_org(ctx.org.id)) == [
                old.id,
                newer.id
              ]
 
-      assert ids.(EstimationEngine.list_newest_estimations_for_org(ctx.org.id)) == [
+      assert ids.(Estimations.list_estimations_for_org(ctx.org.id, order_by: :inserted_at)) == [
                newer.id,
                old.id
              ]

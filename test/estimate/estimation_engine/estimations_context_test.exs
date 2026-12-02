@@ -38,21 +38,69 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
     end
 
     test "recent = last updated first, newest = last inserted first", %{org: org} do
-      assert EstimationEngine.list_recent_estimations_for_org(org.id) |> Enum.map(& &1.name) ==
+      assert Estimations.list_estimations_for_org(org.id) |> Enum.map(& &1.name) ==
                ["C", "A", "B"]
 
-      assert EstimationEngine.list_newest_estimations_for_org(org.id) |> Enum.map(& &1.name) ==
-               ["C", "B", "A"]
+      assert Estimations.list_estimations_for_org(org.id, order_by: :inserted_at)
+             |> Enum.map(& &1.name) == ["C", "B", "A"]
     end
 
     test "limit, defaulting to 5", %{org: org, project: project} do
-      assert EstimationEngine.list_recent_estimations_for_org(org.id, 2) |> Enum.map(& &1.name) ==
+      assert Estimations.list_estimations_for_org(org.id, limit: 2) |> Enum.map(& &1.name) ==
                ["C", "A"]
 
-      assert length(EstimationEngine.list_newest_estimations_for_org(org.id, 1)) == 1
+      assert length(
+               Estimations.list_estimations_for_org(org.id, order_by: :inserted_at, limit: 1)
+             ) ==
+               1
 
       for i <- 1..4, do: estimation_fixture(project, %{name: "Extra #{i}"})
-      assert length(EstimationEngine.list_recent_estimations_for_org(org.id)) == 5
+      assert length(Estimations.list_estimations_for_org(org.id)) == 5
+    end
+
+    test "equal timestamps keep one order, for both orderings and across calls",
+         %{org: org, project: project} do
+      same = ~N[2026-06-01 10:00:00]
+
+      ids =
+        for i <- 1..4 do
+          e = estimation_fixture(project, %{name: "Tie #{i}"})
+          set_times(e, inserted_at: same, updated_at: same)
+          e.id
+        end
+
+      expected = ids |> Enum.sort(:desc)
+
+      ties = fn opts ->
+        org.id
+        |> Estimations.list_estimations_for_org(opts)
+        |> Enum.filter(&(&1.id in ids))
+        |> Enum.map(& &1.id)
+      end
+
+      assert ties.(limit: 10) == expected
+      assert ties.(order_by: :inserted_at, limit: 10) == expected
+      assert ties.(limit: 10) == ties.(limit: 10)
+    end
+
+    test "base_totals/1: hours and base cost per estimation, zero-rate role and empty ones included",
+         %{org: org, project: project} do
+      full = estimation_fixture(project, %{name: "Full"})
+      empty = estimation_fixture(project, %{name: "Empty"})
+      task = task_fixture(epic_fixture(full))
+      [paid, free | _] = EstimationEngine.get_estimation!(full.id, org.id).roles
+      {:ok, _} = EstimationEngine.update_role(paid, %{"hourly_rate" => "100"})
+      {:ok, _} = EstimationEngine.update_role(free, %{"hourly_rate" => "0"})
+      {:ok, _} = EstimationEngine.upsert_task_estimate(task.id, paid.id, %{hours: "2.5"})
+      {:ok, _} = EstimationEngine.upsert_task_estimate(task.id, free.id, %{hours: "4"})
+
+      totals = EstimationEngine.base_totals([full.id, empty.id])
+
+      assert Decimal.equal?(totals[full.id].hours, "6.5")
+      assert Decimal.equal?(totals[full.id].cost, "250")
+      assert Decimal.equal?(totals[empty.id].hours, 0)
+      assert Decimal.equal?(totals[empty.id].cost, 0)
+      assert EstimationEngine.base_totals([]) == %{}
     end
 
     test "excludes soft-deleted estimations and other organizations; loads project, customer and currency",
@@ -61,7 +109,7 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       _foreign = estimation_fixture(project_fixture(nil, other_owner), %{name: "Foreign"})
       {:ok, _} = EstimationEngine.soft_delete_estimation(a)
 
-      [first | _] = listed = EstimationEngine.list_recent_estimations_for_org(org.id)
+      [first | _] = listed = Estimations.list_estimations_for_org(org.id)
       assert Enum.map(listed, & &1.name) == ["C", "B"]
       assert first.project.customer.id
       refute match?(%Ecto.Association.NotLoaded{}, first.currency)
@@ -77,10 +125,13 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
       assume_request_context(org, member)
 
       # not a collaborator of the project holding A, B, C
-      assert EstimationEngine.list_recent_estimations_for_org(org.id) == []
+      assert Estimations.list_estimations_for_org(org.id) == []
       assert EstimationEngine.count_estimations_for_org(org.id) == 0
 
-      refute a.id in Enum.map(EstimationEngine.list_newest_estimations_for_org(org.id), & &1.id)
+      refute a.id in Enum.map(
+               Estimations.list_estimations_for_org(org.id, order_by: :inserted_at),
+               & &1.id
+             )
     end
   end
 
@@ -457,7 +508,7 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
   end
 
   describe "default arguments of the Estimations module" do
-    test "list_estimations_for_org/1 returns the 5 last updated; the wrappers default their limit",
+    test "list_estimations_for_org/1 returns the 5 last updated",
          %{org: org, project: project} do
       for i <- 1..7 do
         e = estimation_fixture(project, %{name: "E#{i}"})
@@ -466,9 +517,6 @@ defmodule Estimate.EstimationEngine.EstimationsContextTest do
 
       assert Estimations.list_estimations_for_org(org.id) |> Enum.map(& &1.name) ==
                ~w(E7 E6 E5 E4 E3)
-
-      assert length(Estimations.list_recent_estimations_for_org(org.id)) == 5
-      assert length(Estimations.list_newest_estimations_for_org(org.id)) == 5
     end
 
     test "list_deleted_estimations_for_org/1 returns at most 10; change_estimation/1 validates the estimation as is",

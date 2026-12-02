@@ -117,16 +117,14 @@ defmodule Estimate.EstimationEngine.Tasks do
   end
 
   def reorder_tasks(epic_id, task_ids) do
-    epic = Repo.ensure_org_context(fn -> Repo.get!(Epic, epic_id) end)
+    Repo.ensure_org_context(fn ->
+      epic = Repo.get!(Epic, epic_id)
 
-    with :ok <- Repo.reorder_children(Task, :epic_id, epic_id, task_ids) do
-      Helpers.announce_change(
-        epic.estimation_id,
-        {:tasks_reordered, epic_id, task_ids}
-      )
-
-      :ok
-    end
+      with :ok <- Repo.reorder_children(Task, :epic_id, epic_id, task_ids) do
+        Helpers.announce_change(epic.estimation_id, {:tasks_reordered, epic_id, task_ids})
+        :ok
+      end
+    end)
   end
 
   defp get_epic_for_task!(%Task{epic_id: epic_id}) do

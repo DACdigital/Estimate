@@ -135,6 +135,24 @@ defmodule EstimateWeb.Format do
   def date(nil), do: ""
   def date(date), do: Calendar.strftime(date, "%b %d, %Y")
 
+  @doc """
+  Relative time for activity lines: "just now", "5 min ago", "3 h ago",
+  "yesterday", "4 days ago", then the date from 7 days on. A time in the future
+  reads "just now".
+  """
+  def time_ago(%DateTime{} = at, %DateTime{} = now \\ DateTime.utc_now()) do
+    seconds = DateTime.diff(now, at)
+
+    cond do
+      seconds < 60 -> "just now"
+      seconds < 3_600 -> "#{div(seconds, 60)} min ago"
+      seconds < 86_400 -> "#{div(seconds, 3_600)} h ago"
+      seconds < 2 * 86_400 -> "yesterday"
+      seconds < 7 * 86_400 -> "#{div(seconds, 86_400)} days ago"
+      true -> date(at)
+    end
+  end
+
   @doc "Converts a Decimal to an integer when whole, otherwise a float."
   def decimal_to_number(decimal) do
     if Decimal.equal?(Decimal.rem(decimal, 1), 0) do

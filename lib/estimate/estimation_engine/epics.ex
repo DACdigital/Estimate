@@ -52,9 +52,13 @@ defmodule Estimate.EstimationEngine.Epics do
   end
 
   def reorder_epics(estimation_id, epic_ids) do
-    with :ok <- Repo.reorder_children(Epic, :estimation_id, estimation_id, epic_ids) do
-      Helpers.announce_change(estimation_id, {:epics_reordered, epic_ids})
-      :ok
-    end
+    # One org context around reorder and announcement: the activity touch is a
+    # single statement, outside the reorder's own transaction.
+    Repo.ensure_org_context(fn ->
+      with :ok <- Repo.reorder_children(Epic, :estimation_id, estimation_id, epic_ids) do
+        Helpers.announce_change(estimation_id, {:epics_reordered, epic_ids})
+        :ok
+      end
+    end)
   end
 end

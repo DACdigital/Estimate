@@ -19,15 +19,16 @@ defmodule Estimate.EstimationEngine.Helpers do
   end
 
   @doc """
-  The one post-change hook for work inside an estimation: marks the
-  estimation as recently worked on (`Estimations.touch_activity/1`, throttled)
-  and broadcasts the event to the other subscribers. Every successful change
-  to epics, tasks, task estimates and roles ends here, after its transaction
-  has committed.
+  The one post-change hook for work inside an estimation: broadcasts the event
+  to the other subscribers, then marks the estimation as recently worked on
+  (`Estimations.touch_activity/1`, throttled). Broadcast first: other users'
+  live sync never waits for bookkeeping. Every successful change to epics,
+  tasks, task estimates and roles ends here, after its transaction has
+  committed.
   """
   def announce_change(estimation_id, event) do
-    Estimate.EstimationEngine.touch_activity(estimation_id)
     Estimate.EstimationEngine.broadcast(estimation_id, event)
+    Estimate.EstimationEngine.touch_activity(estimation_id)
   end
 
   @doc """

@@ -175,6 +175,22 @@ input[type="number"] {
     0 1px 2px color-mix(in oklch, var(--color-base-content) 12%, transparent);
 }
 
+/* Dashboard "Recent work": data-sort (updated | new) on #recent-work is set by
+   a JS command; it marks the active switch button and picks the visible list. */
+[data-sort="updated"] #recent-sort-updated,
+[data-sort="new"] #recent-sort-new {
+  background-color: var(--color-base-100);
+  color: var(--color-base-content);
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--color-base-content) 10%, transparent),
+    0 1px 2px color-mix(in oklch, var(--color-base-content) 12%, transparent);
+}
+
+[data-sort="updated"] #recent-new,
+[data-sort="new"] #recent-updated {
+  display: none;
+}
+
 /* Off collapses the lane instead of removing it, so switching the mode
    animates like opening a row: a one-row grid going 1fr -> 0fr around the
    note (min-height 0, clipped). visibility takes part in the transition, so

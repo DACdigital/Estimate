@@ -4,7 +4,7 @@ defmodule Estimate.EstimationEngine.Estimations do
   import Ecto.Query
   require Logger
   alias Estimate.ChangesetHelpers
-  alias Estimate.EstimationEngine.{Estimation, EstimationRole}
+  alias Estimate.EstimationEngine.{Calculator, Estimation, EstimationRole}
   alias Estimate.Portfolio.Project
   alias Estimate.Repo
   alias Estimate.Search
@@ -20,6 +20,12 @@ defmodule Estimate.EstimationEngine.Estimations do
     end)
   end
 
+  @doc """
+  The org's live estimations, latest first by `:order_by` (default
+  `:updated_at`, ties broken by id so equal timestamps keep one order),
+  `:limit` rows (default 5). Project, customer and currencies are preloaded;
+  for hours and cost see `base_totals/1`.
+  """
   def list_estimations_for_org(org_id, opts \\ []) do
     order_field = Keyword.get(opts, :order_by, :updated_at)
     limit = Keyword.get(opts, :limit, 5)
@@ -27,7 +33,7 @@ defmodule Estimate.EstimationEngine.Estimations do
     Repo.ensure_org_context(fn ->
       from(e in Estimation,
         where: e.organization_id == ^org_id and is_nil(e.deleted_at),
-        order_by: [{:desc, field(e, ^order_field)}],
+        order_by: [{:desc, field(e, ^order_field)}, desc: e.id],
         limit: ^limit,
         preload: [:currency, project: [:customer, :currency]]
       )
@@ -35,11 +41,29 @@ defmodule Estimate.EstimationEngine.Estimations do
     end)
   end
 
-  def list_recent_estimations_for_org(org_id, limit \\ 5),
-    do: list_estimations_for_org(org_id, order_by: :updated_at, limit: limit)
+  @doc """
+  Total hours and base cost (all priorities, as the project page shows them) of
+  the given estimations: `%{estimation_id => %{hours: Decimal, cost: Decimal}}`.
+  Each estimation's tree is loaded once and dropped; only the sums are returned.
+  """
+  def base_totals([]), do: %{}
 
-  def list_newest_estimations_for_org(org_id, limit \\ 5),
-    do: list_estimations_for_org(org_id, order_by: :inserted_at, limit: limit)
+  def base_totals(estimation_ids) do
+    Repo.ensure_org_context(fn ->
+      from(e in Estimation,
+        where: e.id in ^estimation_ids,
+        preload: [:roles, epics: [tasks: :estimates]]
+      )
+      |> Repo.all()
+    end)
+    |> Map.new(fn e ->
+      {e.id,
+       %{
+         hours: Calculator.calc_total_hours(e.epics),
+         cost: Calculator.calc_base_cost(e.epics, e.roles)
+       }}
+    end)
+  end
 
   @activity_throttle_seconds 60
 

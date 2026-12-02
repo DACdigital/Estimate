@@ -91,8 +91,12 @@ defmodule EstimateWeb.ProjectLive.Components.EstimationDashboard do
             <p class="text-[10px] font-semibold text-base-content/60 uppercase tracking-wide mb-1">
               Base
             </p>
-            <p class="text-2xl font-bold text-base-content">{format_hours_h(@base_hours)}</p>
-            <p class="text-sm text-base-content/60">{format_cost(@base_cost, @currency)}</p>
+            <p id="dash-base-hours" class="text-2xl font-bold text-base-content">
+              {format_hours_h(@base_hours)}
+            </p>
+            <p id="dash-base-cost" class="text-sm text-base-content/60">
+              {format_cost(@base_cost, @currency)}
+            </p>
           </div>
 
           <div id="dash-card-pm" class="border border-base-300 rounded-lg p-4">
