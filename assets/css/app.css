@@ -175,12 +175,50 @@ input[type="number"] {
     0 1px 2px color-mix(in oklch, var(--color-base-content) 12%, transparent);
 }
 
-[data-notes="off"] :is(.lens-lane, .lens-pin) {
+/* Off collapses the lane instead of removing it, so switching the mode
+   animates like opening a row: a one-row grid going 1fr -> 0fr around the
+   note (min-height 0, clipped). visibility takes part in the transition, so
+   the lane leaves the accessibility tree only once it has closed. */
+.lens-lane {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.lens-note {
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-notes="off"] .lens-lane {
+  grid-template-rows: 0fr;
+  padding-bottom: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+[data-notes="off"] .lens-pin {
   display: none;
 }
 
 .lens-open > td {
   background-color: color-mix(in oklch, var(--color-base-100) 50%, var(--color-base-200));
+}
+
+/* The hours cells are drawn for a base-100 row (hover and filled = base-200),
+   which all but vanishes on the tinted selected row: there they use a wash of
+   the text colour instead, which reads on any background in both themes. */
+.lens-open > td > button {
+  &:hover {
+    background-color: color-mix(in oklch, var(--color-base-content) 9%, transparent);
+  }
+
+  &.bg-base-200 {
+    background-color: color-mix(in oklch, var(--color-base-content) 7%, transparent);
+  }
+
+  &.bg-base-200:hover {
+    background-color: color-mix(in oklch, var(--color-base-content) 13%, transparent);
+  }
 }
 
 .lens-note {
@@ -201,11 +239,12 @@ input[type="number"] {
   mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent);
 }
 
+.lens-lane,
 .lens-note,
 .lens-mark,
 .lens-body {
   transition: 200ms ease-out;
-  transition-property: color, background-color, grid-template-rows;
+  transition-property: color, background-color, grid-template-rows, padding, opacity, visibility;
 }
 
 :is([data-notes="all"], [data-notes="lens"] :is(.lens-open, .lens-pinned)) .lens-note {
@@ -225,6 +264,7 @@ input[type="number"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .lens-lane,
   .lens-note,
   .lens-mark,
   .lens-body {
