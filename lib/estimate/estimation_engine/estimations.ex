@@ -2,6 +2,7 @@ defmodule Estimate.EstimationEngine.Estimations do
   @moduledoc false
 
   import Ecto.Query
+  require Logger
   alias Estimate.ChangesetHelpers
   alias Estimate.EstimationEngine.{Estimation, EstimationRole}
   alias Estimate.Portfolio.Project
@@ -39,6 +40,42 @@ defmodule Estimate.EstimationEngine.Estimations do
 
   def list_newest_estimations_for_org(org_id, limit \\ 5),
     do: list_estimations_for_org(org_id, order_by: :inserted_at, limit: limit)
+
+  @activity_throttle_seconds 60
+
+  @doc """
+  Moves the estimation's `updated_at` to now, so "recently updated" lists show
+  work done inside it (epics, tasks, hours, roles) and not only edits of the
+  estimation itself.
+
+  One statement, throttled in its WHERE clause: nothing is written unless
+  `updated_at` is older than #{@activity_throttle_seconds} s, so a burst of cell
+  edits costs one write a minute. Soft-deleted estimations are left alone, and
+  a row the caller cannot see under row-level security matches nothing.
+
+  Call it after the change has committed, never inside the change's own
+  transaction: the lock order is project row, then its estimation rows, and a
+  child row must not be held while waiting for the estimation row. The edit has
+  already succeeded, so a failure here is logged and swallowed. Always `:ok`.
+  """
+  @spec touch_activity(Ecto.UUID.t()) :: :ok
+  def touch_activity(estimation_id) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    stale_before = DateTime.add(now, -@activity_throttle_seconds)
+
+    Repo.ensure_org_context(fn ->
+      from(e in Estimation,
+        where: e.id == ^estimation_id and is_nil(e.deleted_at) and e.updated_at < ^stale_before
+      )
+      |> Repo.update_all(set: [updated_at: now])
+    end)
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("touch_activity failed: #{Exception.message(error)}")
+      :ok
+  end
 
   def list_estimations(project_id, org_id) do
     Repo.ensure_org_context(fn ->

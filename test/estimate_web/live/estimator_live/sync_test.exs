@@ -20,8 +20,9 @@ defmodule EstimateWeb.EstimatorLive.SyncTest do
     :telemetry.attach(
       handler,
       [:estimate, :repo, :query],
-      fn _e, _m, %{source: source}, _ ->
-        if source == "estimations" and self() == lv.pid, do: send(test_pid, :reload)
+      fn _e, _m, %{source: source, query: query}, _ ->
+        if source == "estimations" and String.starts_with?(query, "SELECT") and self() == lv.pid,
+          do: send(test_pid, :reload)
       end,
       nil
     )

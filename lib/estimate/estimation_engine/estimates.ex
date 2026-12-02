@@ -2,7 +2,7 @@ defmodule Estimate.EstimationEngine.Estimates do
   @moduledoc false
 
   import Ecto.Query
-  alias Estimate.EstimationEngine.{Epic, Task, TaskEstimate}
+  alias Estimate.EstimationEngine.{Epic, Helpers, Task, TaskEstimate}
   alias Estimate.Repo
 
   def upsert_task_estimate(task_id, role_id, attrs, estimation_id \\ nil) do
@@ -29,7 +29,7 @@ defmodule Estimate.EstimationEngine.Estimates do
     case result do
       {:ok, estimate} ->
         estimation_id = estimation_id || get_estimation_id_for_task(estimate.task_id)
-        Estimate.EstimationEngine.broadcast(estimation_id, {:estimate_updated, estimate})
+        Helpers.announce_change(estimation_id, {:estimate_updated, estimate})
         {:ok, estimate}
 
       error ->
@@ -46,7 +46,7 @@ defmodule Estimate.EstimationEngine.Estimates do
     case result do
       {:ok, estimate} ->
         estimation_id = estimation_id || get_estimation_id_for_task(estimate.task_id)
-        Estimate.EstimationEngine.broadcast(estimation_id, {:estimate_updated, estimate})
+        Helpers.announce_change(estimation_id, {:estimate_updated, estimate})
         {:ok, estimate}
 
       error ->

@@ -53,7 +53,7 @@ defmodule Estimate.EstimationEngine.Epics do
 
   def reorder_epics(estimation_id, epic_ids) do
     with :ok <- Repo.reorder_children(Epic, :estimation_id, estimation_id, epic_ids) do
-      Estimate.EstimationEngine.broadcast(estimation_id, {:epics_reordered, epic_ids})
+      Helpers.announce_change(estimation_id, {:epics_reordered, epic_ids})
       :ok
     end
   end

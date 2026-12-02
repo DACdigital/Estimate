@@ -18,7 +18,7 @@ defmodule Estimate.EstimationEngine.Tasks do
       case result do
         {:ok, task} ->
           epic = get_epic_for_task!(task)
-          Estimate.EstimationEngine.broadcast(epic.estimation_id, {:task_created, task})
+          Helpers.announce_change(epic.estimation_id, {:task_created, task})
           Estimate.EstimationEngine.reindex_estimation_async(epic.estimation_id)
           {:ok, task}
 
@@ -54,7 +54,7 @@ defmodule Estimate.EstimationEngine.Tasks do
         {:ok, %{task: task}} ->
           task = Repo.preload(task, :estimates)
           epic = Repo.get!(Epic, epic_id)
-          Estimate.EstimationEngine.broadcast(epic.estimation_id, {:task_created, task})
+          Helpers.announce_change(epic.estimation_id, {:task_created, task})
           Estimate.EstimationEngine.reindex_estimation_async(epic.estimation_id)
           {:ok, task}
 
@@ -74,7 +74,7 @@ defmodule Estimate.EstimationEngine.Tasks do
       case result do
         {:ok, task} ->
           epic = get_epic_for_task!(task)
-          Estimate.EstimationEngine.broadcast(epic.estimation_id, {:task_updated, task})
+          Helpers.announce_change(epic.estimation_id, {:task_updated, task})
 
           if attrs["name"] || attrs[:name] do
             Estimate.EstimationEngine.reindex_estimation_async(epic.estimation_id)
@@ -95,7 +95,7 @@ defmodule Estimate.EstimationEngine.Tasks do
 
       case result do
         {:ok, task} ->
-          Estimate.EstimationEngine.broadcast(epic.estimation_id, {:task_deleted, task})
+          Helpers.announce_change(epic.estimation_id, {:task_deleted, task})
           Estimate.EstimationEngine.reindex_estimation_async(epic.estimation_id)
           {:ok, task}
 
@@ -120,7 +120,7 @@ defmodule Estimate.EstimationEngine.Tasks do
     epic = Repo.ensure_org_context(fn -> Repo.get!(Epic, epic_id) end)
 
     with :ok <- Repo.reorder_children(Task, :epic_id, epic_id, task_ids) do
-      Estimate.EstimationEngine.broadcast(
+      Helpers.announce_change(
         epic.estimation_id,
         {:tasks_reordered, epic_id, task_ids}
       )

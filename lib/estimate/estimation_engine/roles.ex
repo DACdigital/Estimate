@@ -41,7 +41,7 @@ defmodule Estimate.EstimationEngine.Roles do
 
   def reorder_roles(estimation_id, role_ids) do
     with :ok <- Repo.reorder_children(EstimationRole, :estimation_id, estimation_id, role_ids) do
-      Estimate.EstimationEngine.broadcast(estimation_id, {:roles_reordered, role_ids})
+      Helpers.announce_change(estimation_id, {:roles_reordered, role_ids})
       :ok
     end
   end

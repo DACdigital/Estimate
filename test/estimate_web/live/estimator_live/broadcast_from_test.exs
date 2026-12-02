@@ -16,9 +16,9 @@ defmodule EstimateWeb.EstimatorLive.BroadcastFromTest do
     :telemetry.attach(
       handler,
       [:estimate, :repo, :query],
-      fn _e, _m, %{source: source} = meta, _ ->
-        if source == "estimations" and self() == lv.pid,
-          do: send(test_pid, {:estimation_query, meta.query})
+      fn _e, _m, %{source: source, query: query}, _ ->
+        if source == "estimations" and String.starts_with?(query, "SELECT") and self() == lv.pid,
+          do: send(test_pid, {:estimation_query, query})
       end,
       nil
     )
