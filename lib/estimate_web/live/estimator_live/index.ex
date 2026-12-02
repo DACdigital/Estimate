@@ -26,9 +26,20 @@ defmodule EstimateWeb.EstimatorLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="estimator-notes-scope" data-notes="lens" class="max-w-7xl mx-auto">
+    <%!-- Two top-level boxes, both laid out as children of <main> (the LiveView
+         container is display: contents). max-h-full caps the first at main's
+         content box, so a long grid scrolls inside its card. It must be a
+         child of main itself: % heights do not resolve in an auto-height parent. --%>
+    <div
+      id="estimator-notes-scope"
+      data-notes="lens"
+      class="max-w-7xl mx-auto max-h-full flex flex-col"
+    >
       <%!-- Breadcrumb --%>
-      <nav class="flex items-center space-x-2 text-sm text-base-content/60 mb-6">
+      <nav
+        id="estimator-breadcrumb"
+        class="flex items-center space-x-2 text-sm text-base-content/60 mb-6"
+      >
         <.link
           navigate={~p"/org/#{@org_id}/customers/#{@customer.id}"}
           class="hover:text-base-content"
@@ -56,7 +67,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
       </nav>
 
       <%!-- Actions --%>
-      <div class="flex items-center justify-end gap-4 mb-4">
+      <div id="estimator-toolbar" class="flex items-center justify-end gap-4 mb-4">
         <button
           phx-click="copy_json"
           class="text-xs text-base-content/60 hover:text-base-content/80 flex items-center gap-1.5"
@@ -145,7 +156,9 @@ defmodule EstimateWeb.EstimatorLive.Index do
         can_edit={@can_edit}
         show_all_in_rates={@show_all_in_rates}
       />
+    </div>
 
+    <div class="max-w-7xl mx-auto">
       <%!-- Cost Breakdown Panel (hidden when all-in rates enabled) --%>
       <.cost_breakdown
         :if={not @grid_empty? and not @show_all_in_rates}

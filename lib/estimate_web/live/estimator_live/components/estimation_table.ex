@@ -19,12 +19,14 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
 
   def estimation_table(assigns) do
     ~H"""
-    <div class="bg-base-100 border border-base-300 rounded-xl">
+    <%!-- min-h-0 on card and scroll box: they shrink to the page's max-h-full
+         wrapper and the grid scrolls inside --%>
+    <div class="min-h-0 flex flex-col bg-base-100 border border-base-300 rounded-xl">
       <%!-- @container: task notes are sized from this scroll box (cqw) --%>
       <div
         id="estimation-grid"
         phx-hook=".NotesLens"
-        class="@container overflow-auto max-h-[calc(100vh-12rem)] rounded-xl"
+        class="@container min-h-0 overflow-auto rounded-xl"
       >
         <table class="w-full">
           <thead class="sticky top-0 z-20">

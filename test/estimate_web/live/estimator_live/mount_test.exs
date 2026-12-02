@@ -67,4 +67,26 @@ defmodule EstimateWeb.EstimatorLive.MountTest do
     assert html =~ "T-one"
     assert html =~ "T-two"
   end
+
+  test "breadcrumb, toolbar and grid share one height-capped column; the grid scrolls inside",
+       ctx do
+    page = "#estimator-notes-scope.max-w-7xl.mx-auto.max-h-full.flex.flex-col"
+
+    for part <- ~w(#estimator-breadcrumb #estimator-toolbar #epics-container),
+        do: assert(has_element?(ctx.lv, "#{page} #{part}"))
+
+    # the cost breakdown follows the column instead of sharing its height
+    assert has_element?(ctx.lv, "[phx-click=toggle_breakdown]")
+    refute has_element?(ctx.lv, "#{page} [phx-click=toggle_breakdown]")
+
+    [class] =
+      ctx.lv
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#estimation-grid")
+      |> LazyHTML.attribute("class")
+
+    assert class =~ "min-h-0" and class =~ "overflow-auto"
+    refute class =~ "max-h-["
+  end
 end
