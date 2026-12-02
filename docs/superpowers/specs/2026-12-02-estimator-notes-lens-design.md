@@ -83,3 +83,10 @@ Epic header and subtotal rows, totals footer, sticky header/first column, drag-a
 ## Left to the builder
 
 Exact class names beyond the ones named here, the opaque highlight colour, whether the lane's rules live in Tailwind variants or in a short CSS block, and the icon.
+
+## As built
+
+Two deviations from the design above, both decided during review:
+
+1. **One colocated hook instead of none.** Prepending a `JS` select command to every click target in a task row (row, name, delete, each hours cell) doubled a row's HTML (~4.5 KB more per row at 8 roles) and slowed the grid bench, which breaks the "no slower grid" anti-goal. Selection and pinning now come from one colocated hook (`.NotesLens` in `EstimationTable`, ~12 lines) on the grid's scroll box: a delegated click listener finds `tr[data-lens-row]`, toggles `lens-pinned` when the click hit `[data-lens-pin]`, and moves `lens-open` to the row. It changes classes through the hook's `this.js()` API, which records them as sticky operations, so stream patches keep them. It never stops or prevents the event; inner bindings and the row markup are as on `main`. The mode switch still uses `JS.set_attribute` (no hook).
+2. **The grid card fits the window.** The scroll box's `max-h-[calc(100vh-12rem)]` (a magic number equal to everything above the table) is gone. Breadcrumb, toolbar and grid card form one `max-h-full flex flex-col` box that is a direct child of `<main>`; the card and scroll box shrink with `min-h-0` and the grid scrolls inside. On a long estimation the card ends at main's bottom padding; cost breakdown and modals follow in a second `max-w-7xl mx-auto` box.
