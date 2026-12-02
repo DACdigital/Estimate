@@ -66,84 +66,144 @@ defmodule EstimateWeb.EstimatorLive.Index do
         </button>
       </nav>
 
-      <%!-- Actions --%>
-      <div id="estimator-toolbar" class="flex items-center justify-end gap-4 mb-4">
-        <button
-          phx-click="copy_json"
-          class="text-xs text-base-content/60 hover:text-base-content/80 flex items-center gap-1.5"
-          title="Copy as JSON"
-        >
-          <.icon name="hero-clipboard-document" class="w-4 h-4" /> Copy JSON
-        </button>
-        <button
-          :if={@can_edit}
-          phx-click="open_save_as_template"
-          class="text-xs text-base-content/60 hover:text-base-content/80 flex items-center gap-1.5"
-          title="Save as estimation template"
-        >
-          <.icon name="hero-rectangle-stack" class="w-4 h-4" /> Save as Template
-        </button>
-        <button
-          phx-click="toggle_all_in_rates"
-          class="text-xs text-base-content/60 hover:text-base-content/80 flex items-center gap-1.5"
-        >
-          <span
-            :if={@show_all_in_rates}
-            class="w-4 h-4 rounded bg-neutral flex items-center justify-center"
+      <%!-- Toolbar: how you see the grid (left), what you do (right) --%>
+      <div
+        id="estimator-toolbar"
+        class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4 text-[13px]"
+      >
+        <div id="toolbar-view" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <%!-- Notes mode lives in the browser: data-notes on #estimator-notes-scope --%>
+          <div id="notes-mode" class="flex items-center gap-2">
+            <span class="text-base-content/50">Notes</span>
+            <div class="flex items-center gap-0.5 h-8 p-0.5 rounded-lg bg-base-200">
+              <button
+                :for={{mode, label} <- [{"off", "Off"}, {"lens", "Lens"}, {"all", "All"}]}
+                id={"notes-mode-#{mode}"}
+                type="button"
+                title={if(mode == "all", do: "All notes open")}
+                phx-click={JS.set_attribute({"data-notes", mode}, to: "#estimator-notes-scope")}
+                class="h-7 px-2.5 rounded-md text-base-content/60 hover:text-base-content transition-colors"
+              >
+                {label}
+              </button>
+            </div>
+          </div>
+          <span class="hidden sm:block w-px h-5 bg-base-300" aria-hidden="true"></span>
+          <div
+            class="flex items-center gap-1"
+            id="priority-filter"
+            phx-hook="PriorityFilter"
+            data-estimation-id={@estimation.id}
           >
-            <.icon name="hero-check" class="w-3 h-3 text-neutral-content" />
-          </span>
-          <span :if={!@show_all_in_rates} class="w-4 h-4 rounded border border-base-content/20">
-          </span>
-          All-in rates
-        </button>
-        <%!-- Notes mode lives in the browser: data-notes on #estimator-notes-scope --%>
-        <div id="notes-mode" class="flex items-center gap-0.5 p-0.5 rounded-lg bg-base-200 text-xs">
-          <span class="px-1.5 text-base-content/40">Notes</span>
+            <button
+              :for={
+                {priority, label, on_cls} <- [
+                  {"must", "M", "bg-error text-error-content"},
+                  {"should", "S", "bg-warning text-warning-content"},
+                  {"could", "C", "bg-info text-info-content"},
+                  {"wont", "W", "bg-neutral text-neutral-content"}
+                ]
+              }
+              type="button"
+              phx-click="toggle_priority"
+              phx-value-priority={priority}
+              aria-pressed={to_string(MapSet.member?(@enabled_priorities, priority))}
+              class={[
+                "size-[26px] rounded border text-[11px] font-bold transition-colors",
+                if(MapSet.member?(@enabled_priorities, priority),
+                  do: [on_cls, "border-transparent"],
+                  else: "border-base-300 text-base-content/40 hover:text-base-content/60"
+                )
+              ]}
+              title={priority_label(priority)}
+            >
+              {label}
+            </button>
+          </div>
+          <span class="hidden sm:block w-px h-5 bg-base-300" aria-hidden="true"></span>
           <button
-            :for={{mode, label} <- [{"off", "Off"}, {"lens", "Lens"}, {"all", "All open"}]}
-            id={"notes-mode-#{mode}"}
+            id="toggle-all-in-rates"
             type="button"
-            phx-click={JS.set_attribute({"data-notes", mode}, to: "#estimator-notes-scope")}
-            class="px-2 py-0.5 rounded-md text-base-content/60 hover:text-base-content/80 transition-colors"
+            role="switch"
+            aria-checked={to_string(@show_all_in_rates)}
+            phx-click="toggle_all_in_rates"
+            class={[
+              "flex items-center gap-2 h-8 transition-colors",
+              if(@show_all_in_rates,
+                do: "text-base-content",
+                else: "text-base-content/50 hover:text-base-content/70"
+              )
+            ]}
           >
-            {label}
+            <span class={[
+              "relative w-7 h-4 rounded-full transition-colors",
+              if(@show_all_in_rates, do: "bg-neutral", else: "bg-base-300")
+            ]}>
+              <span class={[
+                "absolute left-0.5 top-0.5 size-3 rounded-full bg-base-100 shadow-sm transition-transform",
+                @show_all_in_rates && "translate-x-3"
+              ]}>
+              </span>
+            </span>
+            All-in rates
           </button>
         </div>
-        <div
-          class="flex items-center gap-1"
-          id="priority-filter"
-          phx-hook="PriorityFilter"
-          data-estimation-id={@estimation.id}
-        >
+
+        <div id="toolbar-actions" class="flex items-center gap-2">
+          <div
+            id="more-actions-wrap"
+            class="relative"
+            phx-click-away={JS.hide(to: "#more-actions-menu")}
+            phx-window-keydown={JS.hide(to: "#more-actions-menu")}
+            phx-key="Escape"
+          >
+            <button
+              id="more-actions"
+              type="button"
+              aria-label="More actions"
+              aria-haspopup="menu"
+              phx-click={JS.toggle(to: "#more-actions-menu")}
+              class="size-8 flex items-center justify-center rounded-lg border border-base-300 text-base-content/50 hover:text-base-content/80 transition-colors"
+            >
+              <.icon name="hero-ellipsis-horizontal" class="w-4 h-4" />
+            </button>
+            <div
+              id="more-actions-menu"
+              role="menu"
+              style="display: none"
+              class="absolute right-0 top-full mt-1 z-30 min-w-44 p-1 rounded-lg border border-base-300 bg-base-100 shadow-md"
+            >
+              <button
+                id="copy-json"
+                type="button"
+                role="menuitem"
+                phx-click={JS.hide(to: "#more-actions-menu") |> JS.push("copy_json")}
+                class="flex w-full items-center gap-2 h-8 px-2 rounded-md text-left text-base-content/80 hover:bg-base-200 transition-colors"
+              >
+                <.icon name="hero-clipboard-document" class="w-4 h-4" /> Copy JSON
+              </button>
+              <button
+                :if={@can_edit}
+                id="save-as-template"
+                type="button"
+                role="menuitem"
+                phx-click={JS.hide(to: "#more-actions-menu") |> JS.push("open_save_as_template")}
+                class="flex w-full items-center gap-2 h-8 px-2 rounded-md text-left text-base-content/80 hover:bg-base-200 transition-colors"
+              >
+                <.icon name="hero-rectangle-stack" class="w-4 h-4" /> Save as template
+              </button>
+            </div>
+          </div>
           <button
-            :for={
-              {priority, label, active_cls, inactive_cls} <- [
-                {"must", "M", "bg-error text-error-content",
-                 "bg-error/10 dark:bg-error/20 text-error/30 dark:text-error/60"},
-                {"should", "S", "bg-warning text-warning-content",
-                 "bg-warning/10 dark:bg-warning/20 text-warning/30 dark:text-warning/60"},
-                {"could", "C", "bg-info text-info-content",
-                 "bg-info/10 dark:bg-info/20 text-info/30 dark:text-info/60"},
-                {"wont", "W", "bg-neutral text-neutral-content", "bg-base-300 text-base-content/40"}
-              ]
-            }
-            phx-click="toggle_priority"
-            phx-value-priority={priority}
-            class={"w-6 h-6 rounded text-[10px] font-bold transition-all " <>
-              if(MapSet.member?(@enabled_priorities, priority), do: active_cls, else: inactive_cls)}
-            title={priority_label(priority)}
+            :if={@can_edit}
+            id="add-epic"
+            type="button"
+            phx-click="add_epic"
+            class="h-8 px-3 rounded-lg bg-neutral text-neutral-content font-medium hover:bg-neutral/90 transition-colors"
           >
-            {label}
+            Add epic
           </button>
         </div>
-        <button
-          :if={@can_edit}
-          phx-click="add_epic"
-          class="px-4 py-2 bg-neutral text-neutral-content text-sm rounded-lg hover:bg-neutral/90 transition-colors font-medium"
-        >
-          Add Epic
-        </button>
       </div>
 
       <.estimation_table
