@@ -21,7 +21,10 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
     ~H"""
     <%!-- min-h-0 on card and scroll box: they shrink to the page's max-h-full
          wrapper and the grid scrolls inside --%>
-    <div class="min-h-0 flex flex-col bg-base-100 border border-base-300 rounded-xl">
+    <div
+      id="estimation-card"
+      class="min-h-0 flex flex-col bg-base-100 border border-base-300 rounded-xl"
+    >
       <%!-- @container: task notes are sized from this scroll box (cqw) --%>
       <div
         id="estimation-grid"
@@ -224,7 +227,9 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
             </span>
           </span>
           <div class="min-w-0 flex-1">
-            <div class="h-8 flex items-center gap-2">
+            <%!-- Natural height: a name may wrap. py-1.5 + 20px lines centre the
+                 first line on the 2rem hours-cell line; icons are line-tall. --%>
+            <div class="min-h-8 py-1.5 flex items-start gap-2">
               <%= if @can_edit do %>
                 <span
                   id={"task-name-#{@row.task.id}"}
@@ -243,7 +248,7 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
                 type="button"
                 title="Keep the note open"
                 data-lens-pin
-                class="lens-pin flex items-center text-base-content/40 hover:text-base-content/70 opacity-0 group-hover:opacity-100 group-[.lens-pinned]:opacity-100 group-[.lens-pinned]:text-primary transition"
+                class="lens-pin h-5 flex items-center text-base-content/40 hover:text-base-content/70 opacity-0 group-hover:opacity-100 group-[.lens-pinned]:opacity-100 group-[.lens-pinned]:text-base-content/80 transition"
               >
                 <.icon name="hero-map-pin" class="w-4 h-4" />
               </button>
@@ -252,7 +257,7 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
                 id={"delete-task-#{@row.task.id}"}
                 phx-click="confirm_delete_task"
                 phx-value-id={@row.task.id}
-                class="flex items-center text-base-content/30 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
+                class="h-5 flex items-center text-base-content/30 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <.icon name="hero-trash" class="w-4 h-4" />
               </button>
@@ -268,7 +273,8 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
                 ]}
               >
                 <span class="lens-mark w-0.5 shrink-0 my-0.5 rounded-full"></span>
-                <div class="lens-body grid">
+                <%!-- full lane width, so the closed fade sits at the lane's edge --%>
+                <div class="lens-body grid flex-1 min-w-0">
                   <p class="whitespace-pre-line">{@row.task.description}</p>
                 </div>
               </div>

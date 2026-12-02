@@ -75,6 +75,12 @@ defmodule EstimateWeb.EstimatorLive.MountTest do
     for part <- ~w(#estimator-breadcrumb #estimator-toolbar #epics-container),
         do: assert(has_element?(ctx.lv, "#{page} #{part}"))
 
+    # the card shrinks with the column; without min-h-0 the cap silently breaks
+    assert has_element?(
+             ctx.lv,
+             "#{page} > #estimation-card.min-h-0.flex.flex-col > #estimation-grid"
+           )
+
     # the cost breakdown follows the column instead of sharing its height
     assert has_element?(ctx.lv, "[phx-click=toggle_breakdown]")
     refute has_element?(ctx.lv, "#{page} [phx-click=toggle_breakdown]")

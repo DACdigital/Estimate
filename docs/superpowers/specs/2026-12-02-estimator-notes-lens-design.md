@@ -41,6 +41,8 @@ How the lane is built — two options:
 
 ## Design
 
+> As built differs in two places — see "As built" at the end: selecting and pinning are done by one colocated hook (not by `JS` commands on each element), and the grid card is capped to the window.
+
 ### Modes
 
 The "Show details" checkbox is replaced by a three-way switch **Off · Lens · All open** (`#notes-mode`, buttons `#notes-mode-off`, `#notes-mode-lens`, `#notes-mode-all`), default **Lens**.

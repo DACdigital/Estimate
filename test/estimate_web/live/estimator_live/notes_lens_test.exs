@@ -68,6 +68,24 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     assert_lens_markup(ctx.lv, ctx.task1)
   end
 
+  test "the name block grows with a wrapped name and the note text spans the lane", ctx do
+    row = "#task-#{ctx.task1.id}"
+    # natural height (min-h-8), never a fixed h-8 line the name could overflow
+    assert has_element?(ctx.lv, "#{row} .min-h-8.py-1\\.5 #task-name-#{ctx.task1.id}")
+    refute has_element?(ctx.lv, "#{row} .h-8 #task-name-#{ctx.task1.id}")
+    # the lane comes after the name block, so it always starts below it
+    assert has_element?(ctx.lv, "#{row} .min-h-8 + .lens-lane #note-#{ctx.task1.id}")
+    # the text box takes the lane's remaining width (fade at the lane's edge)
+    assert has_element?(ctx.lv, "#note-#{ctx.task1.id} > .lens-body.flex-1.min-w-0 > p")
+    # neutral pinned pin, no theme-accent colours in the row
+    assert has_element?(
+             ctx.lv,
+             "#pin-#{ctx.task1.id}.group-\\[\\.lens-pinned\\]\\:text-base-content\\/80"
+           )
+
+    refute ctx.lv |> element(row) |> render() =~ "primary"
+  end
+
   test "a task with a blank or nil note renders no note and no pin", ctx do
     # A changeset casts "  " to nil, so write the blank note directly.
     {1, _} =
@@ -132,7 +150,7 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     assert render(ctx.lv) == before
   end
 
-  test "a re-streamed row keeps its note and lens markers", ctx do
+  test "a row re-rendered after an hours save still renders its note and lens markers", ctx do
     render_click(ctx.lv, "edit_estimate", %{"key" => "#{ctx.task1.id}-#{ctx.role.id}"})
 
     render_click(ctx.lv, "save_estimate", %{

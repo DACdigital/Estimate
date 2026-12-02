@@ -178,7 +178,7 @@ input[type="number"] {
 }
 
 .lens-open > td {
-  background-color: color-mix(in oklch, var(--color-primary) 8%, var(--color-base-100));
+  background-color: color-mix(in oklch, var(--color-base-100) 50%, var(--color-base-200));
 }
 
 .lens-note {
@@ -186,7 +186,7 @@ input[type="number"] {
 }
 
 .lens-mark {
-  background-color: color-mix(in oklch, var(--color-base-content) 20%, transparent);
+  background-color: color-mix(in oklch, var(--color-base-content) 15%, transparent);
 }
 
 .lens-body {
@@ -210,7 +210,7 @@ input[type="number"] {
   color: color-mix(in oklch, var(--color-base-content) 85%, transparent);
 
   & .lens-mark {
-    background-color: var(--color-primary);
+    background-color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
   }
 
   & .lens-body {
