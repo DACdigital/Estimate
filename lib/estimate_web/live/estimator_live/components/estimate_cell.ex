@@ -4,12 +4,10 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimateCell do
   use EstimateWeb, :html
 
   alias Estimate.EstimationEngine.Calculator
-  alias EstimateWeb.EstimatorLive.Components.EstimationTable
   import EstimateWeb.EstimatorLive.Helpers
 
   attr :task_id, :string, required: true
   attr :role_id, :string, required: true
-  attr :row_id, :string, required: true, doc: "the task row's stream DOM id (selected on click)"
   attr :estimates, :list, required: true
   attr :editing, :string, required: true
   attr :can_edit, :boolean, default: true
@@ -45,10 +43,8 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimateCell do
     <% else %>
       <%= if @can_edit do %>
         <button
-          phx-click={
-            EstimationTable.lens_select(@row_id)
-            |> JS.push("edit_estimate", value: %{key: @editing_key})
-          }
+          phx-click="edit_estimate"
+          phx-value-key={@editing_key}
           class={"w-16 h-8 inline-flex items-center justify-center align-middle text-sm font-mono rounded cursor-pointer transition-colors #{if Decimal.compare(@hours, 0) == :eq, do: "text-base-content/40 hover:bg-base-200 hover:text-base-content/60", else: "text-base-content bg-base-200 hover:bg-base-300"}"}
         >
           {format_hours(@hours)}

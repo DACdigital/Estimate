@@ -21,7 +21,11 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
     ~H"""
     <div class="bg-base-100 border border-base-300 rounded-xl">
       <%!-- @container: task notes are sized from this scroll box (cqw) --%>
-      <div class="@container overflow-auto max-h-[calc(100vh-12rem)] rounded-xl">
+      <div
+        id="estimation-grid"
+        phx-hook=".NotesLens"
+        class="@container overflow-auto max-h-[calc(100vh-12rem)] rounded-xl"
+      >
         <table class="w-full">
           <thead class="sticky top-0 z-20">
             <tr class="bg-base-200 border-b border-base-content/10">
@@ -88,6 +92,25 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
           </tfoot>
         </table>
       </div>
+      <%!-- Notes lens: a click in a task row selects it (lens-open); the pin
+           toggles lens-pinned. Delegated, never stops the event, so inner
+           phx-clicks and the drag handle keep working; JS commands keep the
+           classes across patches. --%>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".NotesLens">
+        export default {
+          mounted() {
+            this.el.addEventListener("click", (e) => {
+              const row = e.target.closest("tr[data-lens-row]")
+              if (!row) return
+              const js = this.js()
+              if (e.target.closest("[data-lens-pin]")) js.toggleClass(row, "lens-pinned")
+              const open = this.el.querySelector("tr.lens-open")
+              if (open && open !== row) js.removeClass(open, "lens-open")
+              js.addClass(row, "lens-open")
+            })
+          }
+        }
+      </script>
 
       <%!-- Empty State --%>
       <div :if={@grid_empty?} class="px-6 py-16 text-center border-t border-base-300">
@@ -161,10 +184,11 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
   end
 
   # Notes lens (styles: "Estimator notes lens" in app.css). Selecting and pinning
-  # are browser-side JS classes on the <tr>; the note is always rendered and CSS
-  # decides whether it shows one line or in full. The note is laid out wider than
-  # the Task column (from the name's left edge to the grid's visible right edge)
-  # inside a zero-width lane, so it never widens the column.
+  # are browser-side classes on the <tr>, set by the .NotesLens hook; the note is
+  # always rendered and CSS decides whether it shows one line or in full. The
+  # note is laid out wider than the Task column (from the name's left edge to the
+  # grid's visible right edge) inside a zero-width lane, so it never widens the
+  # column.
   def grid_row(%{row: %Rows.Task{}} = assigns) do
     assigns = assign(assigns, :note?, String.trim(assigns.row.task.description || "") != "")
 
@@ -174,7 +198,7 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
       class="group border-t border-base-content/5"
       data-id={@row.task.id}
       data-epic-id={@row.epic_id}
-      phx-click={lens_select(@id)}
+      data-lens-row
     >
       <td class="px-6 py-1.5 align-top sticky left-0 z-10 bg-base-100">
         <div class="flex items-start gap-3">
@@ -203,7 +227,8 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
                 <span
                   id={"task-name-#{@row.task.id}"}
                   class="text-sm text-base-content/80 cursor-pointer hover:text-base-content"
-                  phx-click={lens_select(@id) |> JS.push("edit_task", value: %{id: @row.task.id})}
+                  phx-click="edit_task"
+                  phx-value-id={@row.task.id}
                 >
                   {@row.task.name}
                 </span>
@@ -215,7 +240,7 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
                 id={"pin-#{@row.task.id}"}
                 type="button"
                 title="Keep the note open"
-                phx-click={JS.toggle_class("lens-pinned", to: "#" <> @id)}
+                data-lens-pin
                 class="lens-pin flex items-center text-base-content/40 hover:text-base-content/70 opacity-0 group-hover:opacity-100 group-[.lens-pinned]:opacity-100 group-[.lens-pinned]:text-primary transition"
               >
                 <.icon name="hero-map-pin" class="w-4 h-4" />
@@ -223,10 +248,8 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
               <button
                 :if={@can_edit}
                 id={"delete-task-#{@row.task.id}"}
-                type="button"
-                phx-click={
-                  lens_select(@id) |> JS.push("confirm_delete_task", value: %{id: @row.task.id})
-                }
+                phx-click="confirm_delete_task"
+                phx-value-id={@row.task.id}
                 class="flex items-center text-base-content/30 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <.icon name="hero-trash" class="w-4 h-4" />
@@ -255,7 +278,6 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
         <.estimate_cell
           task_id={@row.task.id}
           role_id={role.id}
-          row_id={@id}
           estimates={@row.task.estimates}
           editing={@editing}
           can_edit={@can_edit}
@@ -291,17 +313,5 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
       </td>
     </tr>
     """
-  end
-
-  @doc """
-  Selects a task row in the notes lens: the previously selected row loses
-  `lens-open`, this one gets it. Prepended to every click inside the row
-  (here and in `estimate_cell/1`), because LiveView runs only the innermost
-  `phx-click`.
-  """
-  def lens_select(js \\ %JS{}, row_dom_id) do
-    js
-    |> JS.remove_class("lens-open", to: "#epics-container > tr.lens-open")
-    |> JS.add_class("lens-open", to: "#" <> row_dom_id)
   end
 end

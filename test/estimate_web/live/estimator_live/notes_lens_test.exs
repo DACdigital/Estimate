@@ -1,8 +1,9 @@
 defmodule EstimateWeb.EstimatorLive.NotesLensTest do
   @moduledoc """
-  The notes lens: notes are always rendered; mode, selection and pinning are
-  browser-side `JS` commands. LiveViewTest cannot run `JS` or CSS, so these
-  tests pin the rendered structure and the exact commands.
+  The notes lens: notes are always rendered; the mode is a `JS` command on the
+  scope, selection and pinning are classes set by the `.NotesLens` hook from
+  `data-lens-row` / `data-lens-pin` markers. LiveViewTest cannot run JS or CSS,
+  so these tests pin the rendered structure and the exact commands.
   """
   use EstimateWeb.ConnCase, async: true
 
@@ -17,6 +18,7 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
   alias Estimate.Repo
 
   @note "First line of the note\nsecond line"
+  @hook "EstimateWeb.EstimatorLive.Components.EstimationTable.NotesLens"
 
   setup ctx do
     ctx = setup_estimator(ctx)
@@ -25,23 +27,19 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     Map.put(ctx, :lv, lv)
   end
 
-  defp click_ops(lv, selector) do
-    lv
-    |> render()
-    |> LazyHTML.from_document()
-    |> LazyHTML.query(selector)
-    |> LazyHTML.attribute("phx-click")
-    |> then(fn [json] -> Jason.decode!(json) end)
+  defp query(lv, selector),
+    do: lv |> render() |> LazyHTML.from_document() |> LazyHTML.query(selector)
+
+  defp attr(lv, selector, name), do: lv |> query(selector) |> LazyHTML.attribute(name)
+
+  # The task row of `task` is a lens row without its own binding, and its
+  # note's pin is marked for the hook, not bound to an event.
+  defp assert_lens_markup(lv, task) do
+    assert has_element?(lv, "#task-#{task.id}[data-lens-row]")
+    assert attr(lv, "#task-#{task.id}", "phx-click") == []
+    assert has_element?(lv, "#pin-#{task.id}[data-lens-pin]")
+    assert attr(lv, "#pin-#{task.id}", "phx-click") == []
   end
-
-  defp select_ops(task),
-    do: [
-      ["remove_class", %{"names" => ["lens-open"], "to" => "#epics-container > tr.lens-open"}],
-      ["add_class", %{"names" => ["lens-open"], "to" => "#task-#{task.id}"}]
-    ]
-
-  defp pin_ops(task),
-    do: [["toggle_class", %{"names" => ["lens-pinned"], "to" => "#task-#{task.id}"}]]
 
   test "the notes scope holds the mode switch and the grid, default lens", ctx do
     assert has_element?(ctx.lv, "#estimator-notes-scope[data-notes=lens] #notes-mode")
@@ -50,22 +48,24 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
 
   test "each mode button only sets data-notes on the scope", ctx do
     for mode <- ~w(off lens all) do
-      assert click_ops(ctx.lv, "#notes-mode-#{mode}") == [
+      [json] = attr(ctx.lv, "#notes-mode-#{mode}", "phx-click")
+
+      assert Jason.decode!(json) == [
                ["set_attr", %{"attr" => ["data-notes", mode], "to" => "#estimator-notes-scope"}]
              ]
     end
   end
 
+  test "one NotesLens hook element wraps the grid", ctx do
+    assert ctx.lv |> query("[phx-hook='#{@hook}']") |> Enum.count() == 1
+    assert has_element?(ctx.lv, "#estimation-grid[phx-hook='#{@hook}'] #epics-container")
+  end
+
   test "a note is rendered without switching any mode on, with a pin", ctx do
     # Exact text: the note is white-space: pre-line, so stray template
     # whitespace around it would show as blank lines.
-    assert ctx.lv
-           |> render()
-           |> LazyHTML.from_document()
-           |> LazyHTML.query("#note-#{ctx.task1.id} p")
-           |> LazyHTML.text() == @note
-
-    assert click_ops(ctx.lv, "#pin-#{ctx.task1.id}") == pin_ops(ctx.task1)
+    assert ctx.lv |> query("#note-#{ctx.task1.id} p") |> LazyHTML.text() == @note
+    assert_lens_markup(ctx.lv, ctx.task1)
   end
 
   test "a task with a blank or nil note renders no note and no pin", ctx do
@@ -76,54 +76,51 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     {:ok, lv, _html} = live(ctx.conn, estimator_path(ctx.org, ctx.project, ctx.est))
 
     for task <- [ctx.task1, ctx.task2] do
+      assert has_element?(lv, "#task-#{task.id}[data-lens-row]")
       refute has_element?(lv, "#note-#{task.id}")
       refute has_element?(lv, "#pin-#{task.id}")
     end
   end
 
-  test "a click anywhere in a task row selects it", ctx do
-    assert click_ops(ctx.lv, "#task-#{ctx.task1.id}") == select_ops(ctx.task1)
+  test "only task rows are lens rows", ctx do
+    assert has_element?(ctx.lv, "#epic-#{ctx.epic.id}")
+    refute has_element?(ctx.lv, "#epic-#{ctx.epic.id}[data-lens-row]")
+    refute has_element?(ctx.lv, "[id$='-subtotal'][data-lens-row]")
+    assert ctx.lv |> query("[data-lens-row]") |> Enum.count() == 2
   end
 
-  test "an hours cell selects its row and still starts editing", ctx do
+  test "an hours cell keeps its plain binding and still starts editing", ctx do
     key = "#{ctx.task1.id}-#{ctx.role.id}"
-    selector = "#task-#{ctx.task1.id} button[phx-click*='#{key}']"
+    selector = "#task-#{ctx.task1.id} button[phx-value-key='#{key}']"
 
-    assert click_ops(ctx.lv, selector) ==
-             select_ops(ctx.task1) ++
-               [["push", %{"event" => "edit_estimate", "value" => %{"key" => key}}]]
-
+    assert attr(ctx.lv, selector, "phx-click") == ["edit_estimate"]
     ctx.lv |> element(selector) |> render_click()
     assert has_element?(ctx.lv, "#hours-#{key}")
   end
 
-  test "the task name selects its row and still opens the task dialog", ctx do
+  test "the task name keeps its plain binding and still opens the task dialog", ctx do
     selector = "#task-name-#{ctx.task1.id}"
 
-    assert click_ops(ctx.lv, selector) ==
-             select_ops(ctx.task1) ++
-               [["push", %{"event" => "edit_task", "value" => %{"id" => ctx.task1.id}}]]
-
+    assert attr(ctx.lv, selector, "phx-click") == ["edit_task"]
+    assert attr(ctx.lv, selector, "phx-value-id") == [ctx.task1.id]
     ctx.lv |> element(selector) |> render_click()
     assert has_element?(ctx.lv, "#task-modal")
   end
 
-  test "delete selects its row and still asks for confirmation", ctx do
+  test "delete keeps its plain binding and still asks for confirmation", ctx do
     selector = "#delete-task-#{ctx.task1.id}"
 
-    assert click_ops(ctx.lv, selector) ==
-             select_ops(ctx.task1) ++
-               [["push", %{"event" => "confirm_delete_task", "value" => %{"id" => ctx.task1.id}}]]
-
+    assert attr(ctx.lv, selector, "phx-click") == ["confirm_delete_task"]
+    assert attr(ctx.lv, selector, "phx-value-id") == [ctx.task1.id]
     ctx.lv |> element(selector) |> render_click()
     assert has_element?(ctx.lv, "#delete-task-modal")
   end
 
-  test "a viewer sees notes, pins and the row select command", ctx do
+  test "a viewer sees notes, pins, lens rows and the hook", ctx do
     {_u, {:ok, vlv, _}} = mount_as("viewer", ctx)
     assert has_element?(vlv, "#note-#{ctx.task1.id}")
-    assert click_ops(vlv, "#pin-#{ctx.task1.id}") == pin_ops(ctx.task1)
-    assert click_ops(vlv, "#task-#{ctx.task1.id}") == select_ops(ctx.task1)
+    assert has_element?(vlv, "#estimation-grid[phx-hook='#{@hook}']")
+    assert_lens_markup(vlv, ctx.task1)
   end
 
   test "a forged toggle_descriptions event changes nothing", ctx do
@@ -135,7 +132,7 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     assert render(ctx.lv) == before
   end
 
-  test "a re-streamed row keeps its note, pin and commands", ctx do
+  test "a re-streamed row keeps its note and lens markers", ctx do
     render_click(ctx.lv, "edit_estimate", %{"key" => "#{ctx.task1.id}-#{ctx.role.id}"})
 
     render_click(ctx.lv, "save_estimate", %{
@@ -145,7 +142,6 @@ defmodule EstimateWeb.EstimatorLive.NotesLensTest do
     })
 
     assert ctx.lv |> element("#note-#{ctx.task1.id}") |> render() =~ "First line"
-    assert click_ops(ctx.lv, "#pin-#{ctx.task1.id}") == pin_ops(ctx.task1)
-    assert click_ops(ctx.lv, "#task-#{ctx.task1.id}") == select_ops(ctx.task1)
+    assert_lens_markup(ctx.lv, ctx.task1)
   end
 end
