@@ -6,11 +6,10 @@ defmodule EstimateWeb.EstimatorLive.ViewStateTest do
 
   setup :setup_estimator
 
-  test "toggle_breakdown, toggle_all_in_rates, toggle_descriptions flip their flags", ctx do
+  test "toggle_breakdown, toggle_all_in_rates flip their flags", ctx do
     for {event, key} <- [
           {"toggle_breakdown", :show_breakdown},
-          {"toggle_all_in_rates", :show_all_in_rates},
-          {"toggle_descriptions", :show_descriptions}
+          {"toggle_all_in_rates", :show_all_in_rates}
         ] do
       refute Map.fetch!(assigns(ctx.lv), key)
       render_click(ctx.lv, event, %{})
@@ -20,17 +19,14 @@ defmodule EstimateWeb.EstimatorLive.ViewStateTest do
     end
   end
 
-  test "toggle_descriptions shows task descriptions in the grid", ctx do
+  test "a saved task description is rendered in the grid without any toggle", ctx do
     render_click(ctx.lv, "edit_task", %{"id" => ctx.task1.id})
 
     render_submit(ctx.lv, "save_task", %{
-      "task" => %{"name" => "T-one", "description" => "hidden-until-toggled"}
+      "task" => %{"name" => "T-one", "description" => "shown-without-toggle"}
     })
 
-    refute render(ctx.lv) =~ "hidden-until-toggled"
-
-    render_click(ctx.lv, "toggle_descriptions", %{})
-    assert render(ctx.lv) =~ "hidden-until-toggled"
+    assert ctx.lv |> element("#note-#{ctx.task1.id}") |> render() =~ "shown-without-toggle"
   end
 
   test "toggle_priority removes and re-adds a priority and pushes save_priorities", ctx do
@@ -100,10 +96,9 @@ defmodule EstimateWeb.EstimatorLive.ViewStateTest do
     {_u, {:ok, vlv, _}} = mount_as("viewer", ctx)
     render_click(vlv, "toggle_breakdown", %{})
     render_click(vlv, "toggle_all_in_rates", %{})
-    render_click(vlv, "toggle_descriptions", %{})
     render_click(vlv, "toggle_priority", %{"priority" => "wont"})
     a = assigns(vlv)
-    assert a.show_breakdown and a.show_all_in_rates and a.show_descriptions
+    assert a.show_breakdown and a.show_all_in_rates
     assert a.enabled_priorities == MapSet.new(["must", "should", "could"])
     refute render(vlv) =~ "You don&#39;t have edit access"
   end

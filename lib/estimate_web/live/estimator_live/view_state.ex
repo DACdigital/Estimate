@@ -1,11 +1,12 @@
 defmodule EstimateWeb.EstimatorLive.ViewState do
   @moduledoc """
-  Pure view-state toggles: breakdown panel, all-in rates, descriptions,
-  MoSCoW priority filter, and closing the generic modal. No engine writes;
-  none of these are edit-gated (viewers may use them).
+  Pure view-state toggles: breakdown panel, all-in rates, MoSCoW priority
+  filter, and closing the generic modal. No engine writes; none of these are
+  edit-gated (viewers may use them). The task-notes mode is browser-side
+  (`JS` commands in the grid), not here.
 
-  Reads: `:show_breakdown`, `:show_all_in_rates`, `:show_descriptions`, `:enabled_priorities`.
-  Writes: the same four, plus `:modal`, `:epic_form`, `:task_form`, `:current_epic_id`
+  Reads: `:show_breakdown`, `:show_all_in_rates`, `:enabled_priorities`.
+  Writes: the same three, plus `:modal`, `:epic_form`, `:task_form`, `:current_epic_id`
   (close_modal), stream `:rows`, `:totals`, `:grid_empty?` (via Grid).
   """
   use EstimateWeb, :live_handlers
@@ -30,11 +31,6 @@ defmodule EstimateWeb.EstimatorLive.ViewState do
     do:
       {:noreply,
        socket |> assign(:show_all_in_rates, !socket.assigns.show_all_in_rates) |> Grid.reset()}
-
-  def toggle_descriptions(socket, _params),
-    do:
-      {:noreply,
-       socket |> assign(:show_descriptions, !socket.assigns.show_descriptions) |> Grid.reset()}
 
   def toggle_priority(socket, %{"priority" => priority}) do
     current = socket.assigns.enabled_priorities

@@ -26,7 +26,7 @@ defmodule EstimateWeb.EstimatorLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="max-w-7xl mx-auto">
+    <div id="estimator-notes-scope" data-notes="lens" class="max-w-7xl mx-auto">
       <%!-- Breadcrumb --%>
       <nav class="flex items-center space-x-2 text-sm text-base-content/60 mb-6">
         <.link
@@ -86,20 +86,19 @@ defmodule EstimateWeb.EstimatorLive.Index do
           </span>
           All-in rates
         </button>
-        <button
-          phx-click="toggle_descriptions"
-          class="text-xs text-base-content/60 hover:text-base-content/80 flex items-center gap-1.5"
-        >
-          <span
-            :if={@show_descriptions}
-            class="w-4 h-4 rounded bg-neutral flex items-center justify-center"
+        <%!-- Notes mode lives in the browser: data-notes on #estimator-notes-scope --%>
+        <div id="notes-mode" class="flex items-center gap-0.5 p-0.5 rounded-lg bg-base-200 text-xs">
+          <span class="px-1.5 text-base-content/40">Notes</span>
+          <button
+            :for={{mode, label} <- [{"off", "Off"}, {"lens", "Lens"}, {"all", "All open"}]}
+            id={"notes-mode-#{mode}"}
+            type="button"
+            phx-click={JS.set_attribute({"data-notes", mode}, to: "#estimator-notes-scope")}
+            class="px-2 py-0.5 rounded-md text-base-content/60 hover:text-base-content/80 transition-colors"
           >
-            <.icon name="hero-check" class="w-3 h-3 text-neutral-content" />
-          </span>
-          <span :if={!@show_descriptions} class="w-4 h-4 rounded border border-base-content/20">
-          </span>
-          Show details
-        </button>
+            {label}
+          </button>
+        </div>
         <div
           class="flex items-center gap-1"
           id="priority-filter"
@@ -145,7 +144,6 @@ defmodule EstimateWeb.EstimatorLive.Index do
         editing_rate={@editing_rate}
         can_edit={@can_edit}
         show_all_in_rates={@show_all_in_rates}
-        show_descriptions={@show_descriptions}
       />
 
       <%!-- Cost Breakdown Panel (hidden when all-in rates enabled) --%>
@@ -216,7 +214,6 @@ defmodule EstimateWeb.EstimatorLive.Index do
        |> assign(:deleting_role_id, nil)
        |> assign(:show_breakdown, false)
        |> assign(:show_all_in_rates, false)
-       |> assign(:show_descriptions, false)
        |> assign(:enabled_priorities, MapSet.new(["must", "should", "could", "wont"]))
        |> assign(
          :ai_configured,
@@ -284,9 +281,6 @@ defmodule EstimateWeb.EstimatorLive.Index do
 
   def handle_event("toggle_all_in_rates", params, socket),
     do: ViewState.toggle_all_in_rates(socket, params)
-
-  def handle_event("toggle_descriptions", params, socket),
-    do: ViewState.toggle_descriptions(socket, params)
 
   def handle_event("toggle_priority", params, socket),
     do: ViewState.toggle_priority(socket, params)

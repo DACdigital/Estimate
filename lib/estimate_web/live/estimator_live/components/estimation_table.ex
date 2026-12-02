@@ -16,12 +16,12 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
   attr :editing_rate, :string, default: nil
   attr :can_edit, :boolean, required: true
   attr :show_all_in_rates, :boolean, required: true
-  attr :show_descriptions, :boolean, required: true
 
   def estimation_table(assigns) do
     ~H"""
     <div class="bg-base-100 border border-base-300 rounded-xl">
-      <div class="overflow-auto max-h-[calc(100vh-12rem)] rounded-xl">
+      <%!-- @container: task notes are sized from this scroll box (cqw) --%>
+      <div class="@container overflow-auto max-h-[calc(100vh-12rem)] rounded-xl">
         <table class="w-full">
           <thead class="sticky top-0 z-20">
             <tr class="bg-base-200 border-b border-base-content/10">
@@ -68,7 +68,6 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
               currency={@estimation.currency}
               editing={@editing}
               can_edit={@can_edit}
-              show_descriptions={@show_descriptions}
             />
           </tbody>
           <tfoot class="sticky bottom-0 z-20">
@@ -113,7 +112,6 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
   attr :currency, :map, required: true
   attr :editing, :string, default: nil
   attr :can_edit, :boolean, required: true
-  attr :show_descriptions, :boolean, required: true
 
   # One <tr> per stream item. The three clauses dispatch on the row struct.
   def grid_row(%{row: %Rows.EpicHeader{}} = assigns) do
@@ -162,18 +160,31 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
     """
   end
 
+  # Notes lens (styles: "Estimator notes lens" in app.css). Selecting and pinning
+  # are browser-side JS classes on the <tr>; the note is always rendered and CSS
+  # decides whether it shows one line or in full. The note is laid out wider than
+  # the Task column (from the name's left edge to the grid's visible right edge)
+  # inside a zero-width lane, so it never widens the column.
   def grid_row(%{row: %Rows.Task{}} = assigns) do
+    assigns = assign(assigns, :note?, String.trim(assigns.row.task.description || "") != "")
+
     ~H"""
-    <tr id={@id} class="group" data-id={@row.task.id} data-epic-id={@row.epic_id}>
-      <td class="px-6 py-1.5 sticky left-0 z-10 bg-base-100">
+    <tr
+      id={@id}
+      class="group border-t border-base-content/5"
+      data-id={@row.task.id}
+      data-epic-id={@row.epic_id}
+      phx-click={lens_select(@id)}
+    >
+      <td class="px-6 py-1.5 align-top sticky left-0 z-10 bg-base-100">
         <div class="flex items-start gap-3">
           <span
             :if={@can_edit}
-            class="cursor-move text-base-content/30 hover:text-base-content/60 drag-handle opacity-0 group-hover:opacity-100 transition-opacity mt-1"
+            class="h-8 flex items-center cursor-move text-base-content/30 hover:text-base-content/60 drag-handle opacity-0 group-hover:opacity-100 transition-opacity"
           >
             <.icon name="hero-bars-3" class="w-3 h-3" />
           </span>
-          <span class="relative group/priority flex items-center mt-0.5">
+          <span class="relative group/priority h-8 flex items-center">
             <span class={"w-5 h-5 flex items-center justify-center text-[10px] rounded font-medium cursor-help #{priority_class(@row.task.priority)}"}>
               {String.first(priority_label(@row.task.priority))}
             </span>
@@ -187,48 +198,73 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
             </span>
           </span>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
+            <div class="h-8 flex items-center gap-2">
               <%= if @can_edit do %>
                 <span
+                  id={"task-name-#{@row.task.id}"}
                   class="text-sm text-base-content/80 cursor-pointer hover:text-base-content"
-                  phx-click="edit_task"
-                  phx-value-id={@row.task.id}
+                  phx-click={lens_select(@id) |> JS.push("edit_task", value: %{id: @row.task.id})}
                 >
                   {@row.task.name}
                 </span>
-                <button
-                  phx-click="confirm_delete_task"
-                  phx-value-id={@row.task.id}
-                  class="flex items-center text-base-content/30 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" />
-                </button>
               <% else %>
                 <span class="text-sm text-base-content/80">{@row.task.name}</span>
               <% end %>
+              <button
+                :if={@note?}
+                id={"pin-#{@row.task.id}"}
+                type="button"
+                title="Keep the note open"
+                phx-click={JS.toggle_class("lens-pinned", to: "#" <> @id)}
+                class="lens-pin flex items-center text-base-content/40 hover:text-base-content/70 opacity-0 group-hover:opacity-100 group-[.lens-pinned]:opacity-100 group-[.lens-pinned]:text-primary transition"
+              >
+                <.icon name="hero-map-pin" class="w-4 h-4" />
+              </button>
+              <button
+                :if={@can_edit}
+                id={"delete-task-#{@row.task.id}"}
+                type="button"
+                phx-click={
+                  lens_select(@id) |> JS.push("confirm_delete_task", value: %{id: @row.task.id})
+                }
+                class="flex items-center text-base-content/30 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <.icon name="hero-trash" class="w-4 h-4" />
+              </button>
             </div>
-            <p
-              :if={@show_descriptions && @row.task.description && @row.task.description != ""}
-              class="text-xs text-base-content/40 leading-snug mt-0.5"
-            >
-              {@row.task.description}
-            </p>
+            <div :if={@note?} class="lens-lane w-0 pb-1.5">
+              <%!-- width: the grid's visible width minus the name's left offset
+                   (5rem; 3.5rem for viewers, who have no drag handle) and a 1.5rem gutter --%>
+              <div
+                id={"note-#{@row.task.id}"}
+                class={[
+                  "lens-note flex gap-2 text-[13px]/5",
+                  if(@can_edit, do: "w-[calc(100cqw-6.5rem)]", else: "w-[calc(100cqw-5rem)]")
+                ]}
+              >
+                <span class="lens-mark w-0.5 shrink-0 my-0.5 rounded-full"></span>
+                <div class="lens-body grid">
+                  <p class="whitespace-pre-line">{@row.task.description}</p>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </td>
-      <td :for={role <- @roles} class="px-2 py-1.5 text-center">
+      <td :for={role <- @roles} class="px-2 py-1.5 text-center align-top">
         <.estimate_cell
           task_id={@row.task.id}
           role_id={role.id}
+          row_id={@id}
           estimates={@row.task.estimates}
           editing={@editing}
           can_edit={@can_edit}
         />
       </td>
-      <td class="px-4 py-1.5 text-center text-sm font-mono text-base-content/70">
+      <td class="px-4 py-1.5 leading-8 align-top text-center text-sm font-mono text-base-content/70">
         {format_hours(@row.total_hours)}
       </td>
-      <td class="px-4 py-1.5 text-center text-sm font-mono text-base-content/70">
+      <td class="px-4 py-1.5 leading-8 align-top text-center text-sm font-mono text-base-content/70">
         {format_cost(@row.total_cost, @currency)}
       </td>
     </tr>
@@ -255,5 +291,17 @@ defmodule EstimateWeb.EstimatorLive.Components.EstimationTable do
       </td>
     </tr>
     """
+  end
+
+  @doc """
+  Selects a task row in the notes lens: the previously selected row loses
+  `lens-open`, this one gets it. Prepended to every click inside the row
+  (here and in `estimate_cell/1`), because LiveView runs only the innermost
+  `phx-click`.
+  """
+  def lens_select(js \\ %JS{}, row_dom_id) do
+    js
+    |> JS.remove_class("lens-open", to: "#epics-container > tr.lens-open")
+    |> JS.add_class("lens-open", to: "#" <> row_dom_id)
   end
 end

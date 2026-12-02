@@ -157,3 +157,75 @@ input[type="number"] {
     animation: none;
   }
 }
+
+/* Estimator notes lens (EstimationTable task rows). The mode is data-notes
+   (off | lens | all) on #estimator-notes-scope; a task <tr> gets lens-open
+   (selected) and lens-pinned from LiveView JS commands, which LiveView keeps
+   across patches. A note is open in "all", or in "lens" on a selected or
+   pinned row. Closed it shows one line: a one-row grid at 0fr whose child
+   keeps min-height 1lh; the text keeps its wrapping, so it does not re-flow
+   when it opens, and fades out at the right edge. */
+[data-notes="off"] #notes-mode-off,
+[data-notes="lens"] #notes-mode-lens,
+[data-notes="all"] #notes-mode-all {
+  background-color: var(--color-base-100);
+  color: var(--color-base-content);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--color-base-content) 12%, transparent);
+}
+
+[data-notes="off"] :is(.lens-lane, .lens-pin) {
+  display: none;
+}
+
+.lens-open > td {
+  background-color: color-mix(in oklch, var(--color-primary) 8%, var(--color-base-100));
+}
+
+.lens-note {
+  color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
+}
+
+.lens-mark {
+  background-color: color-mix(in oklch, var(--color-base-content) 20%, transparent);
+}
+
+.lens-body {
+  grid-template-rows: 0fr;
+}
+
+.lens-body > p {
+  min-height: 1lh;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent);
+}
+
+.lens-note,
+.lens-mark,
+.lens-body {
+  transition: 200ms ease-out;
+  transition-property: color, background-color, grid-template-rows;
+}
+
+:is([data-notes="all"], [data-notes="lens"] :is(.lens-open, .lens-pinned)) .lens-note {
+  color: color-mix(in oklch, var(--color-base-content) 85%, transparent);
+
+  & .lens-mark {
+    background-color: var(--color-primary);
+  }
+
+  & .lens-body {
+    grid-template-rows: 1fr;
+  }
+
+  & .lens-body > p {
+    mask-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lens-note,
+  .lens-mark,
+  .lens-body {
+    transition: none;
+  }
+}

@@ -18,7 +18,8 @@ defmodule EstimateWeb.EstimatorLive.MountTest do
     assert a.modal == nil and a.editing == nil and a.editing_rate == nil
     assert a.epic_form == nil and a.task_form == nil and a.current_epic_id == nil
     assert a.deleting_epic == nil and a.deleting_task == nil and a.deleting_role_id == nil
-    refute a.show_breakdown or a.show_all_in_rates or a.show_descriptions
+    refute a.show_breakdown or a.show_all_in_rates
+    refute Map.has_key?(a, :show_descriptions)
     assert a.enabled_priorities == MapSet.new(["must", "should", "could", "wont"])
     assert a.ai_loading == nil
     refute a.ai_configured
