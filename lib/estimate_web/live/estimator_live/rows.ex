@@ -71,11 +71,23 @@ defmodule EstimateWeb.EstimatorLive.Rows do
   def specs_from_filtered(filtered_epics), do: Enum.flat_map(filtered_epics, &epic_specs/1)
 
   defp epic_specs(epic) do
+    # `position` is not rendered: specs leave it out (nil), so a reorder
+    # re-sends only the rows that move, not every row whose position changed.
     # The header shows the epic's own fields only, so its spec leaves the
-    # tasks out: a task change does not re-send the header.
+    # tasks out: a task change does not re-send the header. The subtotal is
+    # sums over the tasks, so its spec keeps them in id order: a task reorder
+    # does not re-send it.
+    epic = %{epic | position: nil, tasks: Enum.map(epic.tasks, &%{&1 | position: nil})}
+
     [{:header, "epic-#{epic.id}", %{epic | tasks: []}}] ++
       Enum.map(epic.tasks, &{:task, "task-#{&1.id}", &1, epic.id}) ++
-      if(length(epic.tasks) < 2, do: [], else: [{:subtotal, "epic-#{epic.id}-subtotal", epic}])
+      if(length(epic.tasks) < 2,
+        do: [],
+        else: [
+          {:subtotal, "epic-#{epic.id}-subtotal",
+           %{epic | tasks: Enum.sort_by(epic.tasks, & &1.id)}}
+        ]
+      )
   end
 
   @doc "The DOM id of the row a spec builds."
