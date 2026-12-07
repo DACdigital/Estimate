@@ -142,6 +142,32 @@ defmodule EstimateWeb.EstimatorLive.GridPatchTest do
       assert_same_as_fresh_mount(ctx)
     end
 
+    test "a remote task reorder re-sends only the moved row", ctx do
+      c = task_fixture(ctx.epic, %{name: "T-three", position: 2})
+      render(ctx.lv)
+      drain()
+
+      {:ok, _} = EstimationEngine.reorder_tasks(ctx.epic.id, [c.id, ctx.task1.id, ctx.task2.id])
+      render(ctx.lv)
+      assert_patched(ctx)
+      # position is not rendered: the rows that kept their order are not re-sent
+      assert inserted_ids() == ["task-#{c.id}"]
+      assert_same_as_fresh_mount(ctx)
+    end
+
+    test "a remote epic reorder re-sends only the moved epic's rows", ctx do
+      beta = epic_fixture(ctx.est, %{name: "Beta"})
+      only = task_fixture(beta, %{name: "B-task"})
+      render(ctx.lv)
+      drain()
+
+      {:ok, _} = EstimationEngine.reorder_epics(ctx.est.id, [beta.id, ctx.epic.id])
+      render(ctx.lv)
+      assert_patched(ctx)
+      assert Enum.sort(inserted_ids()) == Enum.sort(["epic-#{beta.id}", "task-#{only.id}"])
+      assert_same_as_fresh_mount(ctx)
+    end
+
     test "a local task reorder under the priority filter patches with the merged order", ctx do
       [a, b] = [ctx.task1, ctx.task2]
       h = task_fixture(ctx.epic, %{name: "T-hidden", priority: "wont"})
