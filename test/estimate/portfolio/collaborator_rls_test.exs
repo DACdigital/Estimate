@@ -177,6 +177,67 @@ defmodule Estimate.Portfolio.CollaboratorRlsTest do
 
       assert membership < owners and owners < check and check < update
     end
+
+    test "add_collaborator locks the memberships, then the owner rows, then re-checks", ctx do
+      as_request(ctx.org, ctx.owner)
+
+      statements =
+        capture_sql(fn ->
+          assert {:ok, _} = Portfolio.add_collaborator(ctx.project.id, ctx.plain.id, "viewer")
+        end)
+
+      membership = index_of(statements, &(&1 =~ ~s(FROM "memberships") and &1 =~ "FOR SHARE"))
+
+      owners =
+        index_of(statements, &(&1 =~ ~s(FROM "project_collaborators") and &1 =~ "FOR SHARE"))
+
+      check = index_of(statements, &(&1 =~ "can_manage_project_collaborators"))
+      insert = index_of(statements, &(&1 =~ ~s(INSERT INTO "project_collaborators")))
+
+      assert membership < owners and owners < check and check < insert
+    end
+
+    # The sandbox gives the test one connection, so two real transactions cannot
+    # race here. The concurrent request is played deterministically instead
+    # (as in OAuthRefreshRacesTest): right after add_collaborator has taken its
+    # membership locks, the actor is demoted, as a demotion that committed just
+    # before those locks were granted would be. The re-check runs after the
+    # locks and must see it.
+    test "an owner demoted while add_collaborator waits for its locks adds no one", ctx do
+      as_request(ctx.org, ctx.owner)
+
+      after_statement(~s(FROM "memberships"), fn ->
+        # another owner is made, then demotes `owner`
+        for {collab, role} <- [{ctx.viewer_collab, "owner"}, {ctx.owner_collab, "editor"}] do
+          Repo.update_all(from(pc in ProjectCollaborator, where: pc.id == ^collab.id),
+            set: [role: role]
+          )
+        end
+      end)
+
+      assert {:error, :unauthorized} =
+               Portfolio.add_collaborator(ctx.project.id, ctx.plain.id, "editor")
+
+      refute Repo.get_by(ProjectCollaborator, project_id: ctx.project.id, user_id: ctx.plain.id)
+    end
+
+    test "an admin downgraded while add_collaborator waits for its locks adds no one", ctx do
+      as_request(ctx.org, ctx.admin)
+
+      after_statement(~s(FROM "memberships"), fn ->
+        Repo.update_all(
+          from(m in Membership,
+            where: m.user_id == ^ctx.admin.id and m.organization_id == ^ctx.org.id
+          ),
+          set: [role: "member"]
+        )
+      end)
+
+      assert {:error, :unauthorized} =
+               Portfolio.add_collaborator(ctx.project.id, ctx.plain.id, "editor")
+
+      refute Repo.get_by(ProjectCollaborator, project_id: ctx.project.id, user_id: ctx.plain.id)
+    end
   end
 
   describe "database layer: RLS write policies without any application check" do
@@ -253,6 +314,89 @@ defmodule Estimate.Portfolio.CollaboratorRlsTest do
       end
     end
 
+    test "a plain member cannot claim a project that has no collaborators", ctx do
+      created_in_an_earlier_transaction!(ctx.project)
+      Repo.delete_all(from(pc in ProjectCollaborator, where: pc.project_id == ^ctx.project.id))
+      setup_rls(ctx.org.id, ctx.plain.id)
+
+      assert_raise Postgrex.Error, ~r/row-level security/, fn ->
+        Repo.insert!(%ProjectCollaborator{
+          project_id: ctx.project.id,
+          user_id: ctx.plain.id,
+          role: "owner"
+        })
+      end
+    end
+
+    test "the only owner leaving does not hand the project to the next member", ctx do
+      created_in_an_earlier_transaction!(ctx.project)
+
+      Repo.delete_all(
+        from(pc in ProjectCollaborator,
+          where: pc.project_id == ^ctx.project.id and pc.user_id != ^ctx.owner.id
+        )
+      )
+
+      # Deleting one's own row is allowed by RLS (the last-owner guard is
+      # application code), so the project is left without collaborators ...
+      setup_rls(ctx.org.id, ctx.owner.id)
+
+      assert {1, _} =
+               Repo.delete_all(
+                 from(pc in ProjectCollaborator, where: pc.id == ^ctx.owner_collab.id)
+               )
+
+      # ... but another member cannot then claim it as a "new" project.
+      setup_rls(ctx.org.id, ctx.plain.id)
+
+      assert_raise Postgrex.Error, ~r/row-level security/, fn ->
+        Repo.insert!(%ProjectCollaborator{
+          project_id: ctx.project.id,
+          user_id: ctx.plain.id,
+          role: "owner"
+        })
+      end
+    end
+
+    test "an org admin can give a project without collaborators an owner", ctx do
+      created_in_an_earlier_transaction!(ctx.project)
+      Repo.delete_all(from(pc in ProjectCollaborator, where: pc.project_id == ^ctx.project.id))
+      setup_rls(ctx.org.id, ctx.admin.id)
+
+      assert %ProjectCollaborator{role: "owner"} =
+               Repo.insert!(%ProjectCollaborator{
+                 project_id: ctx.project.id,
+                 user_id: ctx.plain.id,
+                 role: "owner"
+               })
+    end
+
+    test "the creating transaction is stamped on insert and cannot be rewritten", ctx do
+      created_xact = fn ->
+        Repo.query!("SELECT created_xact::text FROM projects WHERE id = $1", [
+          Ecto.UUID.dump!(ctx.project.id)
+        ]).rows
+      end
+
+      current = Repo.query!("SELECT pg_current_xact_id()::text").rows
+      assert created_xact.() == current
+
+      # Even the table owner cannot move it: the trigger keeps the old value.
+      Repo.query!("UPDATE projects SET created_xact = NULL WHERE id = $1", [
+        Ecto.UUID.dump!(ctx.project.id)
+      ])
+
+      assert created_xact.() == current
+
+      created_in_an_earlier_transaction!(ctx.project)
+
+      Repo.query!("UPDATE projects SET created_xact = pg_current_xact_id() WHERE id = $1", [
+        Ecto.UUID.dump!(ctx.project.id)
+      ])
+
+      assert created_xact.() == [[nil]]
+    end
+
     test "a plain member still becomes owner of the project they create", ctx do
       customer = customer_fixture(ctx.org)
       as_request(ctx.org, ctx.plain)
@@ -270,10 +414,50 @@ defmodule Estimate.Portfolio.CollaboratorRlsTest do
     end
   end
 
+  # The whole test runs in one sandbox transaction, so the fixture project was
+  # created in the transaction the test is still in: exactly what the
+  # new-project claim allows. Make it look like it was created earlier. The
+  # stamping trigger refuses to change `created_xact`, so it is switched off
+  # (session_replication_role = replica, superuser-only, transaction-local) for
+  # this one statement.
+  defp created_in_an_earlier_transaction!(project) do
+    Repo.query!("SET LOCAL session_replication_role = replica")
+
+    Repo.query!("UPDATE projects SET created_xact = NULL WHERE id = $1", [
+      Ecto.UUID.dump!(project.id)
+    ])
+
+    Repo.query!("SET LOCAL session_replication_role = origin")
+  end
+
   defp index_of(statements, fun) do
     index = Enum.find_index(statements, fun)
     assert index, "statement not found in:\n" <> Enum.join(statements, "\n")
     index
+  end
+
+  # Runs `action` in this test process right after the first statement whose
+  # SQL contains `needle`, standing in for a concurrent request. Telemetry
+  # handlers are global; only this process's statements count (async test).
+  defp after_statement(needle, action) do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:estimate, :repo, :query],
+        fn _event, _measurements, %{query: sql}, _config ->
+          if self() == test_pid and String.contains?(sql, needle) and
+               Process.get(:race_fired) != true do
+            Process.put(:race_fired, true)
+            action.()
+          end
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
   end
 
   defp capture_sql(fun) do

@@ -1,6 +1,26 @@
 defmodule Estimate.Portfolio do
   @moduledoc """
   The Portfolio context for managing projects and collaborators.
+
+  ## Who is acting: the process context
+
+  Functions here take no "acting user" argument. Row-level security and the
+  collaborator checks read the acting organization and user from the calling
+  process's dictionary (`:rls_org_id` / `:rls_user_id`, set by
+  `Repo.put_org_id/1` and `Repo.put_user_id/1`); `Repo.ensure_org_context/1`
+  copies them into the transaction's settings. LiveViews and MCP requests set
+  them before calling in.
+
+  This matters for `add_collaborator/3`, `update_collaborator_role/2` and
+  `remove_collaborator/1`: with both ids set, the acting user is re-authorized
+  under lock and a refusal is `{:error, :unauthorized}`. Without them (system
+  code, a task that did not inherit the context, tests running as the table
+  owner) there is no acting user and that re-check is skipped; only the RLS
+  write policies of `project_collaborators` still apply (production
+  connections always run as the app role; with no user context they refuse
+  every collaborator write). A caller that runs on behalf of a user in a
+  different process must set the context there first. Conversely, ids left in
+  the dictionary by an earlier request in the same process are used as is.
   """
 
   import Ecto.Query

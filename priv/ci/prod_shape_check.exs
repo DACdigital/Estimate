@@ -423,6 +423,81 @@ expect.(
   end)
 )
 
+# --- project_collaborators: the new-project claim ------------------------------
+# The creator's owner row is inserted by Portfolio.create_project/4 under the
+# claim exception, which only holds in the transaction that inserted the
+# project. A project left without collaborators later is not up for grabs.
+a_customer_id = as.(a, fn -> Repo.one(from(c in CRM.Customer, select: c.id, limit: 1)) end)
+
+expect.(
+  "org A plain member creating a project becomes its owner (app path)",
+  "owner",
+  in_request.(a_plain, fn ->
+    {:ok, project} =
+      Portfolio.create_project(
+        %{"name" => "Project A plain"},
+        a_customer_id,
+        a_member.id,
+        a.org.id
+      )
+
+    Portfolio.get_collaborator(project.id, a_member.id).role
+  end)
+)
+
+orphan =
+  in_request.(a, fn ->
+    {:ok, project} =
+      Portfolio.create_project(
+        %{"name" => "Project A orphan"},
+        a_customer_id,
+        a.user.id,
+        a.org.id
+      )
+
+    project
+  end)
+
+expect.(
+  "org A's only owner of a project deletes their own row (raw, leaves it without collaborators)",
+  {1, []},
+  as.(a, fn ->
+    {count, _} =
+      Repo.delete_all(
+        from(pc in ProjectCollaborator,
+          where: pc.project_id == ^orphan.id and pc.user_id == ^a.user.id
+        )
+      )
+
+    {count, collab_rows.(orphan.id)}
+  end)
+)
+
+expect.(
+  "org A plain member cannot claim the project without collaborators",
+  :refused,
+  as.(a_plain, fn ->
+    try do
+      Repo.insert!(%ProjectCollaborator{
+        project_id: orphan.id,
+        user_id: a_member.id,
+        role: "owner"
+      })
+    rescue
+      e in Postgrex.Error -> if e.postgres.code == :insufficient_privilege, do: :refused
+    end
+  end)
+)
+
+expect.(
+  "org A admin gives the project an owner (app path)",
+  [{a_member.id, "owner"}],
+  in_request.(a, fn ->
+    {:ok, _} = Portfolio.add_collaborator(orphan.id, a_member.id, "owner")
+    collab_rows.(orphan.id)
+  end)
+)
+
 # --- Whole-schema guard: every organization_id table must have RLS ----------
 # Isolation above is probed on `projects` only; this catalog check covers the rest.
 # Allowlist = tables the schema deliberately leaves without RLS.
