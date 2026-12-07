@@ -96,6 +96,28 @@ defmodule EstimateWeb.EstimatorLive.EpicsTest do
     assert Enum.map(refetch(ctx.est, ctx.org).epics, & &1.name) == ["Beta", "Alpha"]
   end
 
+  test "with the priority filter hiding a whole epic, reordering the visible epics keeps it in its slot",
+       ctx do
+    import Estimate.EstimationEngineFixtures
+    hidden = epic_fixture(ctx.est, %{name: "Hidden", position: 1})
+    task_fixture(hidden, %{name: "Only wont", priority: "wont"})
+    last = epic_fixture(ctx.est, %{name: "Last", position: 2})
+    render_click(ctx.lv, "toggle_priority", %{"priority" => "wont"})
+
+    html = render_click(ctx.lv, "reorder_epics", %{"ids" => [last.id, ctx.epic.id]})
+
+    refute html =~ "your reorder was not saved"
+    assert Enum.map(refetch(ctx.est, ctx.org).epics, & &1.name) == ["Last", "Hidden", "Alpha"]
+    assert Enum.map(assigns(ctx.lv).estimation.epics, & &1.name) == ["Last", "Hidden", "Alpha"]
+  end
+
+  test "a stale reorder_epics says so and reloads", ctx do
+    %{epic: other} = other_estimation(ctx.owner, ctx.org)
+    html = render_click(ctx.lv, "reorder_epics", %{"ids" => [other.id, ctx.epic.id]})
+    assert html =~ "your reorder was not saved"
+    assert Enum.map(refetch(ctx.est, ctx.org).epics, & &1.name) == ["Alpha"]
+  end
+
   describe "viewer" do
     setup ctx do
       {_u, {:ok, lv, _}} = mount_as("viewer", ctx)

@@ -112,7 +112,7 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
   defp mutate(:delete_epic, c), do: {:ok, _} = EstimationEngine.delete_epic(c.other_epic)
 
   defp mutate(:reorder_epics, c),
-    do: :ok = EstimationEngine.reorder_epics(c.estimation.id, [c.other_epic.id, c.epic.id])
+    do: {:ok, _} = EstimationEngine.reorder_epics(c.estimation.id, [c.other_epic.id, c.epic.id])
 
   defp mutate(:create_task, c),
     do: {:ok, _} = EstimationEngine.create_task(%{"name" => "New", "epic_id" => c.epic.id})
@@ -130,7 +130,7 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
   defp mutate(:reorder_tasks, c) do
     second = task_fixture(c.epic)
     age(c.estimation.id)
-    :ok = EstimationEngine.reorder_tasks(c.epic.id, [second.id, c.task.id])
+    {:ok, _} = EstimationEngine.reorder_tasks(c.epic.id, [second.id, c.task.id])
   end
 
   defp mutate(:upsert_estimate_create, c),
@@ -345,7 +345,7 @@ defmodule Estimate.EstimationEngine.TouchActivityTest do
 
       statements =
         capture_sql(fn ->
-          :ok =
+          {:ok, _} =
             EstimationEngine.reorder_epics(ctx.estimation.id, [ctx.other_epic.id, ctx.epic.id])
         end)
 

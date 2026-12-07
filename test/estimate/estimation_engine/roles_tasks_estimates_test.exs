@@ -234,7 +234,7 @@ defmodule Estimate.EstimationEngine.RolesTasksEstimatesTest do
       assert EstimationEngine.get_task!(a.id, org.id).id == a.id
       assert_raise Ecto.NoResultsError, fn -> EstimationEngine.get_task!(a.id, other_org.id) end
 
-      assert :ok = EstimationEngine.reorder_tasks(epic.id, [c.id, a.id, b.id])
+      assert {:ok, [_, _, _]} = EstimationEngine.reorder_tasks(epic.id, [c.id, a.id, b.id])
 
       assert Repo.all(
                from(t in Task, where: t.epic_id == ^epic.id, order_by: t.position, select: t.name)

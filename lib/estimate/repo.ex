@@ -309,6 +309,79 @@ defmodule Estimate.Repo do
   end
 
   @doc """
+  Reorders the children of one parent when the client sees only some of them
+  (the estimator's priority filter hides tasks and whole epics).
+
+  `ids` is the new order of the visible children. Hidden children keep their
+  slots; the visible ones fill the remaining slots in the order given. For
+  example, children `[a, H, b, c]` with `H` hidden and `ids = [c, a, b]`
+  become `[c, H, a, b]`. A full list behaves exactly like
+  `reorder_children/4`.
+
+  The children are read in the grid's read order (position, inserted_at, id)
+  under `FOR UPDATE`, so two concurrent reorders of one parent serialize, and
+  positions are rewritten as 0..n-1 (normalizing any ties left behind).
+
+  Returns `{:ok, full_ids}` with the merged order of all children, or
+  `{:error, :stale_reorder}` with nothing written when `ids` has a duplicate
+  or an id that is not (or no longer) a child of the parent. A child the
+  client has not seen yet (added elsewhere) is treated as hidden.
+  """
+  @spec reorder_visible_children(module(), atom(), binary(), [binary()]) ::
+          {:ok, [binary()]} | {:error, :stale_reorder}
+  def reorder_visible_children(schema, parent_field, parent_id, ids) when is_list(ids) do
+    ensure_org_context(fn ->
+      transaction(fn ->
+        current =
+          from(s in schema,
+            where: field(s, ^parent_field) == ^parent_id,
+            order_by: [asc: s.position, asc: s.inserted_at, asc: s.id],
+            lock: "FOR UPDATE",
+            select: {s.id, s.position}
+          )
+          |> all()
+
+        case merge_visible_order(Enum.map(current, &elem(&1, 0)), ids) do
+          {:ok, merged} ->
+            old_positions = Map.new(current)
+
+            merged
+            |> Enum.with_index()
+            |> Enum.reject(fn {id, position} -> old_positions[id] == position end)
+            |> Enum.each(fn {id, position} ->
+              from(s in schema, where: s.id == ^id) |> update_all(set: [position: position])
+            end)
+
+            merged
+
+          :error ->
+            rollback(:stale_reorder)
+        end
+      end)
+    end)
+  end
+
+  @doc false
+  # Puts `visible` (in its order) into the slots `current` gives those ids,
+  # leaving every other id where it is. `:error` on duplicates or unknown ids.
+  @spec merge_visible_order([term()], [term()]) :: {:ok, [term()]} | :error
+  def merge_visible_order(current, visible) do
+    visible_set = MapSet.new(visible)
+
+    if MapSet.size(visible_set) == length(visible) and
+         MapSet.subset?(visible_set, MapSet.new(current)) do
+      {merged, []} =
+        Enum.map_reduce(current, visible, fn id, queue ->
+          if MapSet.member?(visible_set, id), do: {hd(queue), tl(queue)}, else: {id, queue}
+        end)
+
+      {:ok, merged}
+    else
+      :error
+    end
+  end
+
+  @doc """
   Runs `fun` over `items` in order and stops at the first `{:error, _}`.
   Returns `:ok` when every call returned `:ok` or `{:ok, _}`. Opens no
   transaction — use inside `transaction/1` or an `Ecto.Multi.run/3` step when
