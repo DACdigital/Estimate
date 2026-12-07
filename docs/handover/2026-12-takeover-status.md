@@ -48,11 +48,12 @@ No failing tests, so there is no list of failures to carry over.
 | Runs tests | yes: `ci.yml` on PRs and (via `docker.yml`) on every push | no: Docker build only, plus a manual deploy trigger |
 | Last runs | green up to 2026-12-02 | green up to 2026-12-02 |
 | Coverage gate | yes, 97 % (`mix test --cover`) | n/a |
-| **Merge blocked on red CI** | **no**: `main` has no branch protection or ruleset; changes are pushed straight to `main` | no: "pipelines must succeed" is off; `master` push/merge is Maintainers-only |
+| **Merge blocked on red CI** | **yes since 2026-12-07**: branch protection on `main` requires the `test` check (before: none, changes were pushed straight to `main`) | no: "pipelines must succeed" is off; `master` push/merge is Maintainers-only. Covered by the sync rule: only green GitHub commits, fast-forward only (`scripts/sync-gitlab.sh`, DAC-4) |
 
 Conclusion: the 90 % coverage target is already met with margin (98.24 %, gate at 97 %),
 but nothing **enforces** CI before code reaches `main`. A red CI run only stops the
-Docker image from being pushed, not the merge.
+Docker image from being pushed, not the merge. Update 2026-12-07: `main` is now protected (item 1 below), so a red
+`test` check blocks the merge.
 
 ## Plan: keep ≥ 90 % and make CI block merges
 
@@ -60,11 +61,15 @@ Docker image from being pushed, not the merge.
    push-to-main workflow): require a pull request and the `test` status check (the
    job in `ci.yml`), block force-push and deletion. Optionally require the
    branch to be up to date.
+   Done 2026-12-07 (required check: `test`).
 2. **GitLab `master`**: turn on "Pipelines must succeed". GitLab CI does not run tests
    today, so either add a test job mirroring `ci.yml` (needs a Postgres 17 service on
    port 5499) or keep GitHub as the single gate and only sync green commits to GitLab.
    Recommendation: keep GitHub as the gate, document "sync only after GitHub CI is
    green", and revisit if GitLab becomes the place where MRs are reviewed.
+   Done in DAC-4: GitHub is the gate; README → "GitHub → GitLab sync" states the rule and
+   `scripts/sync-gitlab.sh` enforces it (commit on GitHub `main`, green check runs,
+   fast-forward, plain push). A GitLab test job + "Pipelines must succeed" stays optional.
 3. **Coverage gate**: leave at 97 % (well above the 90 % goal). Do not lower it. Raise
    modules in the table above opportunistically when touching them.
 4. **Dependency advisories**: `mix lint` already fails on new advisories. Add a weekly

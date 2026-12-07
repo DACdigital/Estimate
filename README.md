@@ -360,10 +360,26 @@ docker run --rm -e SKIP_RLS_ROLE=true -e DATABASE_URL=... -e SECRET_KEY_BASE=...
   estimate /app/bin/migrate
 ```
 
-`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The Docker Hub image `dacinfomotion/estimate` and the Helm chart published by GitHub Actions are published only after that run's CI job (lint, tests with the 97% coverage threshold, prod-shape database check) passed. The OAuth/MCP layer, authentication, encryption, authorization and search modules were at 100% line coverage when the gate was introduced (only the global 97% threshold is enforced; `Estimate.Search` is at 98%, and any uncovered line is a macro-injected module line or a defensive clause with a stated reason). The GitLab pipeline that builds and deploys production does not run these gates.
+`mix lint` runs `credo --strict`, `sobelow`, `deps.audit` and `hex.audit`. The Docker Hub image `dacinfomotion/estimate` and the Helm chart published by GitHub Actions are published only after that run's CI job (lint, tests with the 97% coverage threshold, prod-shape database check) passed. The OAuth/MCP layer, authentication, encryption, authorization and search modules were at 100% line coverage when the gate was introduced (only the global 97% threshold is enforced; `Estimate.Search` is at 98%, and any uncovered line is a macro-injected module line or a defensive clause with a stated reason). The GitLab pipeline that builds and deploys production does not run these gates; it relies on receiving only commits that already passed them (see "GitHub → GitLab sync" below).
 
 - If an advisory against a dependency is disclosed, `mix lint` (and therefore CI and image publishing) turns red on every branch until the dependency is upgraded. A temporary, reviewed exception is `mix deps.audit --ignore-advisory-ids <ID>` in the `lint` alias in `mix.exs`, with a comment stating the reason and the date.
 - A failed test job blocks image publishing; "Re-run failed jobs" in GitHub re-runs the test job and then the publish job.
+
+### GitHub → GitLab sync
+
+GitHub `main` is the only merge gate: branch protection requires a pull request and the `test` check. GitLab `master` builds the production image and holds the manual deploy trigger, but runs no tests. The rule that connects them:
+
+- GitLab `master` only ever receives commits that are **already on GitHub `main` with green CI** on that exact commit.
+- Always **fast-forward**: the history on both sides is identical. Never commit to GitLab `master` directly, never force-push it.
+- Sync with the script, which checks all of the above and pushes nothing if any check fails:
+
+```bash
+scripts/sync-gitlab.sh --dry-run   # show what would be synced
+scripts/sync-gitlab.sh             # push the tip of GitHub main to GitLab master
+scripts/sync-gitlab.sh <sha>       # or an older commit of main
+```
+
+It finds both remotes by URL (override with `GITHUB_REMOTE` / `GITLAB_REMOTE`) and reads check runs from the public GitHub API (`GITHUB_TOKEN` optional, for the rate limit). If it reports that the histories diverged, someone committed to GitLab directly: find out what and bring it in through a GitHub PR, do not force-push. Deploy (the manual `trigger_job` on GitLab) only after the sync.
 
 ### Rebuilding the search index
 

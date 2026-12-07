@@ -12,8 +12,10 @@ there instead of repeating it. State as of `main` @ `29ce3e3` (2026-12-02).
   (RLS) on top of app-level scoping.
 - **Size**: 208 source files in `lib/`, 234 test files, 64 migrations, 26 tables.
 - **Repos**: GitHub `DACdigital/Estimate` (`main`, primary, public, MIT) and GitLab
-  `dacdigital/tools/estimate` (`master`, internal). No mirror: every change is pushed to
-  both with identical history.
+  `dacdigital/tools/estimate` (`master`, internal). No mirror: every change lands on GitHub
+  `main` first (protected, `test` check required) and reaches GitLab `master` only via
+  `scripts/sync-gitlab.sh`: green GitHub CI on that commit, fast-forward only, identical
+  history (README → "GitHub → GitLab sync").
 
 ## Supervision tree (`Estimate.Application`)
 

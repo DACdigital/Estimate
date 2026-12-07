@@ -1,3 +1,6 @@
+# No tests run here: GitHub `main` is the gate. Only commits with green GitHub CI
+# reach `master`, fast-forward only, via scripts/sync-gitlab.sh (README ->
+# "GitHub -> GitLab sync"). Do not commit or force-push to `master` directly.
 include:
   - project: 'dacdigital/gitlab-ci'
     ref: master
