@@ -37,6 +37,18 @@ defmodule EstimateWeb.EstimatorLive.Authz do
   def belongs_to_estimation?(estimation, :role, id),
     do: Enum.any?(estimation.roles, &(&1.id == id))
 
+  @doc """
+  Finishes a rejected drag-and-drop reorder: reloads (the browser already
+  moved the row; the reload puts it back) and says so, instead of the row
+  silently jumping back. A saved reorder goes through `Structure.change/3`.
+  """
+  def after_reorder({:error, :stale_reorder}, socket) do
+    {:noreply,
+     socket
+     |> reload_estimation()
+     |> put_flash(:error, "The list changed elsewhere; your reorder was not saved. Reloaded.")}
+  end
+
   @doc "Re-read the estimation and rebuild the grid stream + totals. The single reload choke point."
   def reload_estimation(socket) do
     estimation =

@@ -51,13 +51,21 @@ defmodule Estimate.EstimationEngine.Epics do
     end)
   end
 
+  @doc """
+  Orders the estimation's epics as `epic_ids`, which may list only the epics
+  the caller can see (the priority filter hides epics with no visible task):
+  hidden epics keep their slots, see `Repo.reorder_visible_children/4`. The
+  broadcast carries the merged order of all epics, which is also returned
+  as `{:ok, all_ids}`.
+  """
   def reorder_epics(estimation_id, epic_ids) do
     # One org context around reorder and announcement: the activity touch is a
     # single statement, outside the reorder's own transaction.
     Repo.ensure_org_context(fn ->
-      with :ok <- Repo.reorder_children(Epic, :estimation_id, estimation_id, epic_ids) do
-        Helpers.announce_change(estimation_id, {:epics_reordered, epic_ids})
-        :ok
+      with {:ok, all_ids} <-
+             Repo.reorder_visible_children(Epic, :estimation_id, estimation_id, epic_ids) do
+        Helpers.announce_change(estimation_id, {:epics_reordered, all_ids})
+        {:ok, all_ids}
       end
     end)
   end

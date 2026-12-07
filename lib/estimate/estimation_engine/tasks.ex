@@ -116,13 +116,20 @@ defmodule Estimate.EstimationEngine.Tasks do
     end)
   end
 
+  @doc """
+  Orders the epic's tasks as `task_ids`, which may list only the tasks the
+  caller can see (the priority filter hides some): hidden tasks keep their
+  slots, see `Repo.reorder_visible_children/4`. The broadcast carries the
+  merged order of all the epic's tasks, which is also returned as
+  `{:ok, all_ids}`.
+  """
   def reorder_tasks(epic_id, task_ids) do
     Repo.ensure_org_context(fn ->
       epic = Repo.get!(Epic, epic_id)
 
-      with :ok <- Repo.reorder_children(Task, :epic_id, epic_id, task_ids) do
-        Helpers.announce_change(epic.estimation_id, {:tasks_reordered, epic_id, task_ids})
-        :ok
+      with {:ok, all_ids} <- Repo.reorder_visible_children(Task, :epic_id, epic_id, task_ids) do
+        Helpers.announce_change(epic.estimation_id, {:tasks_reordered, epic_id, all_ids})
+        {:ok, all_ids}
       end
     end)
   end

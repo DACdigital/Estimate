@@ -109,17 +109,19 @@ defmodule EstimateWeb.EstimatorLive.Epics do
   def reorder_epics(socket, %{"ids" => ids}) do
     with_edit_auth(socket, fn socket ->
       case EstimationEngine.reorder_epics(socket.assigns.estimation.id, ids) do
-        :ok ->
-          # The browser moved only the dragged header row (its tasks stay
-          # where they were): every header goes back to its index, the task
-          # and subtotal rows move as needed.
+        {:ok, all_ids} ->
+          # `ids` are the visible epics only (the priority filter may hide
+          # some); `all_ids` is the merged order the database now has. The
+          # browser moved only the dragged header row (its tasks stay where
+          # they were): every header goes back to its index, the task and
+          # subtotal rows move as needed.
           {:noreply,
-           Structure.change(socket, &Structure.reorder_epics(&1, ids),
+           Structure.change(socket, &Structure.reorder_epics(&1, all_ids),
              moved: Enum.map(ids, &"epic-#{&1}")
            )}
 
-        _stale ->
-          {:noreply, reload_estimation(socket)}
+        stale ->
+          after_reorder(stale, socket)
       end
     end)
   end

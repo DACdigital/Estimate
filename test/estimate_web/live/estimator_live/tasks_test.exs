@@ -124,6 +124,45 @@ defmodule EstimateWeb.EstimatorLive.TasksTest do
     assert Repo.get!(Task, other_task.id).position == before
   end
 
+  test "with the priority filter on, reordering only the visible tasks keeps the hidden one in its slot",
+       ctx do
+    hidden =
+      Estimate.EstimationEngineFixtures.task_fixture(ctx.epic, %{
+        name: "T-hidden",
+        position: 2,
+        priority: "wont"
+      })
+
+    render_click(ctx.lv, "toggle_priority", %{"priority" => "wont"})
+
+    html =
+      render_click(ctx.lv, "reorder_tasks", %{
+        "epic_id" => ctx.epic.id,
+        "ids" => [ctx.task2.id, ctx.task1.id]
+      })
+
+    refute html =~ "your reorder was not saved"
+
+    assert Enum.map(hd(refetch(ctx.est, ctx.org).epics).tasks, & &1.id) == [
+             ctx.task2.id,
+             ctx.task1.id,
+             hidden.id
+           ]
+  end
+
+  test "a stale reorder_tasks says so instead of silently snapping back", ctx do
+    {:ok, _} = Estimate.EstimationEngine.delete_task(ctx.task1)
+
+    html =
+      render_click(ctx.lv, "reorder_tasks", %{
+        "epic_id" => ctx.epic.id,
+        "ids" => [ctx.task2.id, ctx.task1.id]
+      })
+
+    assert html =~ "your reorder was not saved"
+    assert Enum.map(hd(assigns(ctx.lv).estimation.epics).tasks, & &1.name) == ["T-two"]
+  end
+
   describe "viewer" do
     setup ctx do
       {_u, {:ok, lv, _}} = mount_as("viewer", ctx)

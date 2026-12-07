@@ -141,16 +141,18 @@ defmodule EstimateWeb.EstimatorLive.Tasks do
     with_edit_auth(socket, fn socket ->
       if Enum.any?(socket.assigns.estimation.epics, &(&1.id == epic_id)) do
         case EstimationEngine.reorder_tasks(epic_id, ids) do
-          :ok ->
-            # The browser already moved the dragged row, possibly out of its
+          {:ok, all_ids} ->
+            # `ids` are the visible tasks only (the priority filter may hide
+            # some); `all_ids` is the merged order the database now has. The
+            # browser already moved the dragged row, possibly out of its
             # epic: every row of the epic goes back to its index.
             {:noreply,
-             Structure.change(socket, &Structure.reorder_tasks(&1, epic_id, ids),
+             Structure.change(socket, &Structure.reorder_tasks(&1, epic_id, all_ids),
                moved: Enum.map(ids, &"task-#{&1}")
              )}
 
-          _stale ->
-            {:noreply, reload_estimation(socket)}
+          stale ->
+            after_reorder(stale, socket)
         end
       else
         {:noreply, socket}

@@ -93,7 +93,7 @@ defmodule EstimateWeb.EstimatorLive.GridPatchTest do
       assert render(ctx.lv) =~ "Beta"
       assert_patched(ctx)
 
-      :ok = EstimationEngine.reorder_epics(ctx.est.id, [epic.id, ctx.epic.id])
+      {:ok, _} = EstimationEngine.reorder_epics(ctx.est.id, [epic.id, ctx.epic.id])
       render(ctx.lv)
       assert_patched(ctx)
       assert_same_as_fresh_mount(ctx)
@@ -139,6 +139,51 @@ defmodule EstimateWeb.EstimatorLive.GridPatchTest do
       render_click(ctx.lv, "toggle_priority", %{"priority" => "could"})
       assert has_element?(ctx.lv, "#task-#{ctx.task2.id}")
       assert_patched(ctx)
+      assert_same_as_fresh_mount(ctx)
+    end
+
+    test "a local task reorder under the priority filter patches with the merged order", ctx do
+      [a, b] = [ctx.task1, ctx.task2]
+      h = task_fixture(ctx.epic, %{name: "T-hidden", priority: "wont"})
+      c = task_fixture(ctx.epic, %{name: "T-three"})
+      {:ok, _} = EstimationEngine.reorder_tasks(ctx.epic.id, [a.id, h.id, b.id, c.id])
+      render_click(ctx.lv, "toggle_priority", %{"priority" => "wont"})
+      refute has_element?(ctx.lv, "#task-#{h.id}")
+      drain()
+
+      # the browser sends the visible tasks only
+      render_hook(ctx.lv, "reorder_tasks", %{
+        "epic_id" => ctx.epic.id,
+        "ids" => [c.id, a.id, b.id]
+      })
+
+      assert_patched(ctx)
+      expected = [c.id, h.id, a.id, b.id]
+      assert Enum.map(hd(refetch(ctx.est, ctx.org).epics).tasks, & &1.id) == expected
+      assert Enum.map(hd(assigns(ctx.lv).estimation.epics).tasks, & &1.id) == expected
+
+      assert dom_ids(ctx.lv) |> Enum.filter(&String.starts_with?(&1, "task-")) ==
+               Enum.map([c, a, b], &"task-#{&1.id}")
+
+      assert_same_as_fresh_mount(ctx)
+    end
+
+    test "a local epic reorder under the priority filter patches with the merged order", ctx do
+      hidden = epic_fixture(ctx.est, %{name: "Hidden"})
+      task_fixture(hidden, %{name: "H-task", priority: "wont"})
+      last = epic_fixture(ctx.est, %{name: "Last"})
+      task_fixture(last, %{name: "L-task"})
+      {:ok, _} = EstimationEngine.reorder_epics(ctx.est.id, [ctx.epic.id, hidden.id, last.id])
+      render_click(ctx.lv, "toggle_priority", %{"priority" => "wont"})
+      refute has_element?(ctx.lv, "#epic-#{hidden.id}")
+      drain()
+
+      render_hook(ctx.lv, "reorder_epics", %{"ids" => [last.id, ctx.epic.id]})
+
+      assert_patched(ctx)
+      expected = [last.id, hidden.id, ctx.epic.id]
+      assert Enum.map(refetch(ctx.est, ctx.org).epics, & &1.id) == expected
+      assert Enum.map(assigns(ctx.lv).estimation.epics, & &1.id) == expected
       assert_same_as_fresh_mount(ctx)
     end
   end
@@ -254,7 +299,7 @@ defmodule EstimateWeb.EstimatorLive.GridPatchTest do
 
   defp run_op(:remote_reorder_epics, _ctx, est, _epic, _task, _step),
     do:
-      :ok =
+      {:ok, _} =
         EstimationEngine.reorder_epics(est.id, est.epics |> Enum.map(& &1.id) |> Enum.shuffle())
 
   defp run_op(:local_reorder_epics, ctx, est, _epic, _task, _step),
@@ -285,7 +330,7 @@ defmodule EstimateWeb.EstimatorLive.GridPatchTest do
   defp run_op(:remote_reorder_tasks, _ctx, est, _epic, task, _step) do
     epic = Enum.find(est.epics, &(&1.id == task.epic_id))
 
-    :ok =
+    {:ok, _} =
       EstimationEngine.reorder_tasks(epic.id, epic.tasks |> Enum.map(& &1.id) |> Enum.shuffle())
   end
 
