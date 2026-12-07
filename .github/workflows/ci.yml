@@ -6,9 +6,18 @@ name: CI
 # calls it as its first job, so pushes to any branch/tag are tested there (no
 # `push` trigger here, otherwise main would run the suite twice). This job
 # needs no secrets; callers must not pass any (no `secrets: inherit`).
+# `schedule` runs the whole job weekly on the default branch so new security
+# advisories (`mix lint` -> deps.audit, hex.audit) fail CI without waiting for a
+# push. GitHub disables schedules after 60 days without repo activity, and mails
+# failures to whoever last changed the cron line. `workflow_dispatch` allows a
+# manual run from the Actions tab.
 on:
   pull_request:
   workflow_call:
+  schedule:
+    # Mondays 05:17 UTC (off the top of the hour, when GitHub queues are busiest).
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read

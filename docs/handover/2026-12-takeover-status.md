@@ -69,7 +69,7 @@ Docker image from being pushed, not the merge.
    modules in the table above opportunistically when touching them.
 4. **Dependency advisories**: `mix lint` already fails on new advisories. Add a weekly
    scheduled run of `ci.yml` (`schedule:` trigger) so advisories surface without waiting
-   for the next push.
+   for the next push. Done in DAC-5: Mondays 05:17 UTC, plus manual runs.
 
 ## Branches
 

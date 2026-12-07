@@ -125,7 +125,7 @@ ER diagram and invariants: README, "Data model".
   (`mix phx.gen.release`); the image's `CMD` is `bin/migrate_and_server`, written by the
   Dockerfile, which runs `SKIP_RLS_ROLE=true bin/migrate` and then `bin/server`.
 - **GitHub Actions** (`.github/workflows/`):
-  - `ci.yml` (pull requests, and called by `docker.yml`): deps, unused-lock check,
+  - `ci.yml` (pull requests, weekly on Mondays 05:17 UTC, manual, and called by `docker.yml`): deps, unused-lock check,
     format, `compile --warnings-as-errors`, `mix lint` (credo, sobelow, deps.audit,
     hex.audit), `mix test --cover` (fails below 97%), prod-shape RLS check.
   - `docker.yml` (every push and tag): runs `ci.yml`, then builds and pushes
