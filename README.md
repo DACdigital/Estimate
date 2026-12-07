@@ -59,11 +59,11 @@ git clone git@gitlab.dac.digital:dacdigital/tools/estimate.git && cd estimate
 
 docker compose up -d            # PostgreSQL 17 on 127.0.0.1:5499 (loopback only)
 npm install --prefix assets     # sortablejs — the one npm dependency
-mix setup                       # deps, DB create + 51 migrations, assets
+mix setup                       # deps, DB create + 64 migrations, assets
 mix phx.server
 ```
 
-Open [localhost:4000](http://localhost:4000), register, and you're in. Sign-up emails land in the dev mailbox at [localhost:4000/dev/mailbox](http://localhost:4000/dev/mailbox); LiveDashboard lives at [localhost:4000/dev/dashboard](http://localhost:4000/dev/dashboard).
+Open [localhost:4000](http://localhost:4000), register, and you're in. Running without Docker, exact versions and troubleshooting: [`docs/local-setup.md`](docs/local-setup.md). Sign-up emails land in the dev mailbox at [localhost:4000/dev/mailbox](http://localhost:4000/dev/mailbox); LiveDashboard lives at [localhost:4000/dev/dashboard](http://localhost:4000/dev/dashboard).
 
 Google sign-in is optional — drop credentials in a git-ignored `.env` (loaded by [Dotenvy](https://hexdocs.pm/dotenvy) in dev/test only):
 
@@ -83,7 +83,7 @@ GOOGLE_CLIENT_SECRET=...
 
 ## 🏗 Architecture
 
-Boring on purpose: one Phoenix app, one Postgres, no queue, no cache server, no SPA. The supervision tree is six children (`Telemetry`, `Repo`, `DNSCluster`, `PubSub`, a `Task.Supervisor` for async search indexing, `Endpoint`).
+Boring on purpose: one Phoenix app, one Postgres, no queue, no cache server, no SPA. The supervision tree is nine children (`Telemetry`, `Repo`, `DNSCluster`, `PubSub`, a `Task.Supervisor` for async search indexing, `RateLimit`, the MCP OAuth `Janitor`, `Endpoint`, `MCPServer`). Maintainer map: [`docs/architecture.md`](docs/architecture.md).
 
 ```mermaid
 flowchart LR
@@ -479,8 +479,8 @@ If you add a feature that keeps state in memory (ETS, a GenServer, `:persistent_
 ## 🧪 Testing and engineering practice
 
 ```bash
-mix test        # 288 tests, ~17s (async where possible)
-mix precommit   # compile --warnings-as-errors + unused-dep check + format + full suite
+mix test --cover  # 2,488 tests, ~60s, fails below 97% line coverage (98.24% on 2026-12-07)
+mix precommit     # compile --warnings-as-errors + unused-dep check + format + full suite
 ```
 
 This codebase went through a documented **web-layer quality overhaul**, and the entire paper trail ships in [`docs/superpowers/`](docs/superpowers/) — [`specs/`](docs/superpowers/specs/) hold the design decisions, [`plans/`](docs/superpowers/plans/) the step-by-step executable plans. Read them in filename (date) order and you get the whole story arc: charter → test safety net → cluster-by-cluster refactor.
@@ -522,9 +522,10 @@ lib/
 │       ├── project_live/          #   projects, tabs, collaborators
 │       └── settings_live/         #   members, currencies, AI, email, trash
 docs/superpowers/                  # design specs + executable refactor plans
-priv/repo/migrations/              # 51 migrations: RLS policies, triggers,
+docs/architecture.md, local-setup.md # maintainer map + local setup
+priv/repo/migrations/              # 64 migrations: RLS policies, triggers,
                                    # tsvector, check constraints
-test/                              # 288 tests incl. characterization suites
+test/                              # 2,488 tests incl. characterization suites
 ```
 
 ## 🧭 Design notes & trade-offs
