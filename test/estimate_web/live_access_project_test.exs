@@ -40,7 +40,10 @@ defmodule EstimateWeb.LiveAccessProjectTest do
   defp collaborator(ctx, role) do
     user = user_fixture()
     _ = membership_fixture(user, ctx.org, "member")
-    {:ok, collab} = Portfolio.add_collaborator(ctx.project.id, user.id, role)
+
+    {:ok, collab} =
+      without_request_context(fn -> Portfolio.add_collaborator(ctx.project.id, user.id, role) end)
+
     %{user: user, collab: collab}
   end
 
@@ -115,7 +118,9 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       %{user: editor, collab: collab} = collaborator(ctx, "editor")
       {:ok, lv, _} = mount_estimator(ctx, editor)
 
-      {:ok, _} = Portfolio.update_collaborator_role(collab, "viewer")
+      # the editor's own mount left their context in this process; this is someone else
+      {:ok, _} =
+        without_request_context(fn -> Portfolio.update_collaborator_role(collab, "viewer") end)
 
       {path, flash} = assert_redirect(lv)
       assert path == estimator_path(ctx.org, ctx.project, ctx.est)
@@ -126,7 +131,7 @@ defmodule EstimateWeb.LiveAccessProjectTest do
       %{user: editor, collab: collab} = collaborator(ctx, "editor")
       {:ok, lv, _} = mount_estimator(ctx, editor)
 
-      {:ok, _} = Portfolio.remove_collaborator(collab)
+      {:ok, _} = without_request_context(fn -> Portfolio.remove_collaborator(collab) end)
 
       {_path, flash} = assert_redirect(lv)
       assert flash["info"] == @reload_flash

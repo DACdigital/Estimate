@@ -10,7 +10,7 @@ import Ecto.Query
 
 alias Estimate.{Accounts, CRM, Organizations, Portfolio, Repo, Search}
 alias Estimate.Accounts.JoinRequest
-alias Estimate.Portfolio.Project
+alias Estimate.Portfolio.{Project, ProjectCollaborator}
 alias Estimate.Search.SearchIndex
 
 fail = fn msg ->
@@ -319,6 +319,108 @@ expect.(
   "accepting an invite (no org context) resolves the invitee's pending request",
   "approved",
   as.(a, fn -> Repo.get(JoinRequest, invitee_request.id).status end)
+)
+
+# --- project_collaborators: who may add, re-role and remove ------------------
+# SELECT is open; writes need a manager of the project in the current org (org
+# owner/admin or project owner). Raw statements inside `as` carry the context
+# but skip every application check, so only the policies answer them.
+collab_rows = fn project_id ->
+  as.(a, fn ->
+    from(pc in ProjectCollaborator,
+      where: pc.project_id == ^project_id,
+      select: {pc.user_id, pc.role}
+    )
+    |> Repo.all()
+    |> Enum.sort()
+  end)
+end
+
+expect.(
+  "org A plain non-collaborator cannot insert themselves as owner of A's project",
+  :refused,
+  as.(a_plain, fn ->
+    try do
+      Repo.insert!(%ProjectCollaborator{
+        project_id: a.project.id,
+        user_id: a_member.id,
+        role: "owner"
+      })
+    rescue
+      e in Postgrex.Error -> if e.postgres.code == :insufficient_privilege, do: :refused
+    end
+  end)
+)
+
+expect.(
+  "org A owner adds the plain member as editor (app path)",
+  "editor",
+  in_request.(a, fn ->
+    case Portfolio.add_collaborator(a.project.id, a_member.id, "editor") do
+      {:ok, collab} -> collab.role
+      other -> other
+    end
+  end)
+)
+
+a_editor_collab = as.(a, fn -> Portfolio.get_collaborator(a.project.id, a_member.id) end)
+
+expect.(
+  "org A editor's raw UPDATE promoting anyone changes 0 rows",
+  0,
+  as.(a_plain, fn ->
+    {count, _} =
+      Repo.update_all(from(pc in ProjectCollaborator, where: pc.project_id == ^a.project.id),
+        set: [role: "owner"]
+      )
+
+    count
+  end)
+)
+
+expect.(
+  "org A editor promoting themselves through the app is unauthorized",
+  {:error, :unauthorized},
+  in_request.(a_plain, fn -> Portfolio.update_collaborator_role(a_editor_collab, "owner") end)
+)
+
+expect.(
+  "org B admin's raw UPDATE/DELETE of A's collaborators changes 0 rows",
+  {0, 0},
+  as.(b, fn ->
+    q = from(pc in ProjectCollaborator, where: pc.project_id == ^a.project.id)
+    {updated, _} = Repo.update_all(q, set: [role: "viewer"])
+    {deleted, _} = Repo.delete_all(q)
+    {updated, deleted}
+  end)
+)
+
+expect.(
+  "A's collaborators are unchanged by the refused writes",
+  Enum.sort([{a.user.id, "owner"}, {a_member.id, "editor"}]),
+  collab_rows.(a.project.id)
+)
+
+expect.(
+  "org A owner demotes the editor to viewer (app path)",
+  "viewer",
+  in_request.(a, fn ->
+    case Portfolio.update_collaborator_role(a_editor_collab, "viewer") do
+      {:ok, collab} -> collab.role
+      other -> other
+    end
+  end)
+)
+
+expect.(
+  "a collaborator may delete their own row (leaving)",
+  1,
+  as.(a_plain, fn ->
+    {count, _} =
+      Repo.delete_all(from(pc in ProjectCollaborator, where: pc.id == ^a_editor_collab.id))
+
+    count
+  end)
 )
 
 # --- Whole-schema guard: every organization_id table must have RLS ----------

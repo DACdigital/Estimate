@@ -73,7 +73,7 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
           {:ok, _} ->
             {:noreply, reload_collaborators(socket, "Collaborator added")}
 
-          {:error, :not_a_member} ->
+          {:error, reason} when reason in [:not_a_member, :unauthorized] ->
             {:noreply, put_flash(socket, :error, "Not authorized")}
 
           {:error, _} ->
@@ -105,6 +105,13 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
              |> refresh_collaborators()
              |> bump_collaborators_rev()
              |> put_flash(:error, "Cannot demote the last project owner")}
+
+          {:error, :unauthorized} ->
+            {:noreply,
+             socket
+             |> refresh_collaborators()
+             |> bump_collaborators_rev()
+             |> put_flash(:error, "Not authorized")}
 
           {:error, _} ->
             {:noreply,
@@ -162,6 +169,13 @@ defmodule EstimateWeb.ProjectLive.Show.Collaborators do
              socket
              |> refresh_collaborators()
              |> put_flash(:error, "Cannot remove the last project owner")
+             |> assign(:removing_collaborator, nil)}
+
+          {:error, :unauthorized} ->
+            {:noreply,
+             socket
+             |> refresh_collaborators()
+             |> put_flash(:error, "Not authorized")
              |> assign(:removing_collaborator, nil)}
 
           {:error, _} ->

@@ -66,7 +66,14 @@ defmodule EstimateWeb.EstimatorLiveHelpers do
   def mount_as(role, %{org: org, project: project, est: est}) do
     user = user_fixture()
     _ = membership_fixture(user, org, "member")
-    if role, do: {:ok, _} = Estimate.Portfolio.add_collaborator(project.id, user.id, role)
+
+    if role do
+      {:ok, _} =
+        Estimate.AccessHelpers.without_request_context(fn ->
+          Estimate.Portfolio.add_collaborator(project.id, user.id, role)
+        end)
+    end
+
     conn = EstimateWeb.ConnCase.log_in_user(build_conn(), user)
     {user, live(conn, estimator_path(org, project, est))}
   end

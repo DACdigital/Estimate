@@ -49,8 +49,8 @@ defmodule Estimate.Organizations do
   `organization_role` is `nil` when the user is not a member (then
   `project_role` is `nil` too). `project_role` is the user's collaborator role
   on `project_id`, or `nil` when no project is given or they are not a
-  collaborator. `memberships` and `project_collaborators` have no row-level
-  security, so no organization context is needed.
+  collaborator. `memberships` has no row-level security and
+  `project_collaborators` none for reads, so no organization context is needed.
   """
   def live_access(user_id, org_id, project_id \\ nil)
 

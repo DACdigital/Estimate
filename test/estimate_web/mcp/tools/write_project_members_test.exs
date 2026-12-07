@@ -29,7 +29,11 @@ defmodule EstimateWeb.MCP.Tools.WriteProjectMembersTest do
     _ = membership_fixture(user, org, "member")
 
     with {project, role} <- project_and_role do
-      {:ok, _} = Portfolio.add_collaborator(project.id, user.id, role)
+      # an earlier tool call in this test process left the caller's context behind
+      {:ok, _} =
+        Estimate.AccessHelpers.without_request_context(fn ->
+          Portfolio.add_collaborator(project.id, user.id, role)
+        end)
     end
 
     user

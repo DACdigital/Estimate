@@ -19,6 +19,10 @@
 #     another org's admin and a connection without org context read none; the
 #     requester-side functions (create, find my pending request, resolve it on
 #     invite acceptance) still work for a non-member without org context.
+#   - project_collaborators writes need a manager: a plain member cannot insert
+#     themselves as owner, an editor's raw UPDATE changes 0 rows and the app path
+#     answers :unauthorized, another org's admin changes nothing; the owner's
+#     app-path add/demote and a user deleting their own row still work.
 # - a catalog guard: every table in schema public with an organization_id column
 #   has row-level security enabled, except an explicit, reasoned allowlist
 #   (memberships, invites) in prod_shape_check.exs.

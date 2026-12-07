@@ -3,8 +3,9 @@ defmodule EstimateWeb.MCP.ProjectMembers do
   Shared steps for the project-member write tools. People are addressed by
   email and must already belong to the caller's organization.
 
-  `project_collaborators` has no RLS: callers pass only a `project_id` that
-  `Authz.manage_gate/1` has already verified against the caller's org.
+  `project_collaborators` has no read RLS: callers pass only a `project_id` that
+  `Authz.manage_gate/1` has already verified against the caller's org. Writes
+  are re-checked by the context functions and the table's write policies.
   """
 
   alias Estimate.{Organizations, Portfolio}

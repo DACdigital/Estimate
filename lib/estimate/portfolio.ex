@@ -415,16 +415,26 @@ defmodule Estimate.Portfolio do
 
   ## Collaborators
 
+  @doc """
+  Adds `user_id` (a member of the project's organization) to the project.
+  Returns `{:error, :not_a_member}` for a non-member or an unknown project and,
+  inside a request (org and user context set), `{:error, :unauthorized}` when the
+  acting user may not manage the project's collaborators (any more).
+  """
   def add_collaborator(project_id, user_id, role \\ "viewer") do
     Repo.ensure_org_context(fn ->
-      # The membership is read FOR SHARE in the same transaction as the insert:
-      # it conflicts with the FOR UPDATE a concurrent removal takes, so either
-      # we see no membership, or the removal waits and then deletes this row.
+      # The memberships (target and acting user) are read FOR SHARE in the same
+      # transaction as the insert: they conflict with the FOR UPDATE a
+      # concurrent removal takes, and with a concurrent org-role change, so
+      # either we see the change, or it waits until we have committed.
       Repo.transaction(fn ->
         org_id =
           from(p in Project, where: p.id == ^project_id, select: p.organization_id) |> Repo.one()
 
-        if org_id && member_locked_for_share?(org_id, user_id) do
+        if org_id && user_id in lock_memberships_for_share(org_id, [user_id | actor_ids()]) do
+          _ = lock_owner_ids(project_id, "FOR SHARE")
+          authorize_manager!(project_id)
+
           attrs = %{project_id: project_id, user_id: user_id, role: role}
 
           case %ProjectCollaborator{} |> ProjectCollaborator.changeset(attrs) |> Repo.insert() do
@@ -439,20 +449,56 @@ defmodule Estimate.Portfolio do
     |> AccessEvents.broadcast_on_ok(&[&1.user_id])
   end
 
-  defp member_locked_for_share?(org_id, user_id) do
+  # FOR SHARE, ordered by id, on the `user_ids` memberships of `org_id`; returns
+  # the user ids that really are members.
+  defp lock_memberships_for_share(org_id, user_ids) do
+    castable = user_ids |> Enum.uniq() |> Enum.filter(&match?({:ok, _}, Ecto.UUID.cast(&1)))
+
     from(m in Estimate.Accounts.Membership,
-      where: m.user_id == ^user_id and m.organization_id == ^org_id,
-      select: m.id,
+      where: m.organization_id == ^org_id and m.user_id in ^castable,
+      order_by: m.id,
+      select: m.user_id,
       lock: "FOR SHARE"
     )
     |> Repo.all()
-    |> Enum.any?()
+  end
+
+  # The acting user of the current request (LiveView or MCP: both put the ids
+  # into the process dictionary), as a list: [] outside a request.
+  defp actor_ids do
+    case {Process.get(:rls_org_id), Process.get(:rls_user_id)} do
+      {org_id, user_id} when is_binary(org_id) and is_binary(user_id) -> [user_id]
+      _ -> []
+    end
+  end
+
+  # Re-checks, inside the transaction and AFTER the acting user's membership and
+  # the project's owner rows are locked, that the acting user may still manage
+  # the project's collaborators. Callers check `can_manage_collaborators` (web)
+  # or `Authz.manage_gate/1` (MCP) earlier, outside any lock; an owner demoted
+  # or an admin downgraded in between would otherwise get one more change
+  # through. Same SQL function as the RLS write policies, so the two agree; the
+  # explicit check turns a refusal into `:unauthorized` instead of a row the
+  # policy silently skips. Without a request context (system code, tests running
+  # as the table owner) there is no acting user to check.
+  defp authorize_manager!(project_id) do
+    if actor_ids() != [] do
+      %{rows: [[allowed?]]} =
+        Repo.query!("SELECT can_manage_project_collaborators($1::uuid)", [
+          Ecto.UUID.dump!(project_id)
+        ])
+
+      unless allowed?, do: Repo.rollback(:unauthorized)
+    end
+
+    :ok
   end
 
   @doc """
   Changes a collaborator's role. Returns `{:error, :last_owner}` when that would
-  leave the project without an owner, and `{:error, :not_found}` when the
-  collaborator no longer exists.
+  leave the project without an owner, `{:error, :not_found}` when the
+  collaborator no longer exists, and `{:error, :unauthorized}` when the acting
+  user (request context) may no longer manage the project's collaborators.
   """
   def update_collaborator_role(%ProjectCollaborator{} = collab, role) do
     Repo.ensure_org_context(fn ->
@@ -467,8 +513,9 @@ defmodule Estimate.Portfolio do
 
   @doc """
   Removes a collaborator. Returns `{:error, :last_owner}` when that would leave
-  the project without an owner, and `{:error, :not_found}` when the
-  collaborator no longer exists.
+  the project without an owner, `{:error, :not_found}` when the collaborator no
+  longer exists, and `{:error, :unauthorized}` when the acting user (request
+  context) may no longer manage the project's collaborators.
   """
   def remove_collaborator(%ProjectCollaborator{} = collab) do
     Repo.ensure_org_context(fn ->
@@ -485,9 +532,14 @@ defmodule Estimate.Portfolio do
   # not `collab.role`, so a stale struct cannot slip through.
   # Do not call inside an outer `Repo.transaction/1`: a rollback here would
   # abort the outer transaction too.
+  # The acting user's membership is locked (FOR SHARE) before the owner rows, in
+  # the global lock order, and the acting user is re-authorized once both are
+  # held (authorize_manager!/1).
   defp guard_last_owner(%ProjectCollaborator{} = collab, loses_owner?, write) do
     Repo.transaction(fn ->
-      owner_ids = lock_owner_ids(collab.project_id)
+      lock_actor_membership()
+      owner_ids = lock_owner_ids(collab.project_id, "FOR UPDATE")
+      authorize_manager!(collab.project_id)
 
       case Repo.one(
              from(pc in ProjectCollaborator, where: pc.id == ^collab.id, lock: "FOR UPDATE")
@@ -512,7 +564,9 @@ defmodule Estimate.Portfolio do
   # avoids deadlocks between concurrent callers) and returns their ids. Lock
   # order everywhere: join-request rows, membership rows, project-collaborator
   # rows; project row, then its estimation rows; every multi-row lock ORDER BY id.
-  defp lock_owner_ids(project_id) do
+  # Under RLS, FOR UPDATE / FOR SHARE also apply the UPDATE policy: a caller who
+  # does not manage the project locks (and gets) nothing.
+  defp lock_owner_ids(project_id, "FOR UPDATE") do
     from(pc in ProjectCollaborator,
       where: pc.project_id == ^project_id and pc.role == "owner",
       order_by: pc.id,
@@ -520,6 +574,26 @@ defmodule Estimate.Portfolio do
       lock: "FOR UPDATE"
     )
     |> Repo.all()
+  end
+
+  defp lock_owner_ids(project_id, "FOR SHARE") do
+    from(pc in ProjectCollaborator,
+      where: pc.project_id == ^project_id and pc.role == "owner",
+      order_by: pc.id,
+      select: pc.id,
+      lock: "FOR SHARE"
+    )
+    |> Repo.all()
+  end
+
+  # The acting user's membership in the request's organization, FOR SHARE.
+  defp lock_actor_membership do
+    case actor_ids() do
+      [] -> :ok
+      ids -> _ = lock_memberships_for_share(Process.get(:rls_org_id), ids)
+    end
+
+    :ok
   end
 
   def get_collaborator(project_id, user_id) do
