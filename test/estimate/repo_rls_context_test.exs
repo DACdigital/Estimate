@@ -272,7 +272,7 @@ defmodule Estimate.RepoRLSContextTest do
       assert {:ok, @config} = Repo.init(:supervisor, @config)
     end
 
-    for task <- ~w(ecto.migrate ecto.rollback ecto.reset ecto.setup ecto.create ecto.drop) do
+    for task <- ~w(setup ecto.migrate ecto.rollback ecto.reset ecto.setup ecto.create ecto.drop) do
       test "running `mix #{task}` drops it (DDL must run as the owner)" do
         Application.put_env(:estimate, :env, :prod)
         System.argv([unquote(task)])

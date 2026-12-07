@@ -21,12 +21,14 @@ defmodule Estimate.Repo do
 
   # Skip SET ROLE during migrations (DDL runs as the table-owning login role) and tests
   # (run as postgres by default; tests opt into RLS via DataCase.setup_rls/1).
+  # `setup` is the `mix setup` alias (it runs ecto.setup), but System.argv/0 only
+  # carries the top-level task name, so it must be listed explicitly.
   defp skip_after_connect? do
     Application.get_env(:estimate, :env) == :test or
       System.get_env("SKIP_RLS_ROLE") == "true" or
       System.argv()
       |> Enum.any?(
-        &(&1 in ~w(ecto.migrate ecto.rollback ecto.reset ecto.setup ecto.create ecto.drop))
+        &(&1 in ~w(setup ecto.migrate ecto.rollback ecto.reset ecto.setup ecto.create ecto.drop))
       )
   end
 
