@@ -3,12 +3,14 @@ defmodule EstimateWeb.EstimatorLive.Epics do
   Epic modal + delete-confirm + reorder handlers.
 
   Reads: `:estimation`, `:epic_form`, `:deleting_epic`, `:can_edit` (via Authz).
-  Writes: `:modal`, `:epic_form`, `:deleting_epic`, `:estimation` (reload).
+  Writes: `:modal`, `:epic_form`, `:deleting_epic`, `:estimation` (in-memory
+  patch via `Structure.change/3`; reload when it cannot apply).
   """
   use EstimateWeb, :live_handlers
 
   import EstimateWeb.EstimatorLive.Authz
   alias Estimate.EstimationEngine
+  alias EstimateWeb.EstimatorLive.{Estimates, Structure}
 
   def add_epic(socket, _params) do
     with_edit_auth(socket, fn socket ->
@@ -56,11 +58,16 @@ defmodule EstimateWeb.EstimatorLive.Epics do
               EstimationEngine.create_epic(attrs)
             end
 
+          edit =
+            if epic.id,
+              do: &{:ok, Estimates.update_epic_in_memory(&1, &2)},
+              else: &Structure.put_epic/2
+
           case result do
-            {:ok, _epic} ->
+            {:ok, saved} ->
               {:noreply,
                socket
-               |> reload_estimation()
+               |> Structure.change(&edit.(&1, saved))
                |> assign(:modal, nil)
                |> assign(:epic_form, nil)}
 
@@ -93,7 +100,7 @@ defmodule EstimateWeb.EstimatorLive.Epics do
 
           {:noreply,
            socket
-           |> reload_estimation()
+           |> Structure.change(&Structure.drop_epic(&1, epic.id))
            |> assign(:deleting_epic, nil)}
       end
     end)
@@ -101,8 +108,19 @@ defmodule EstimateWeb.EstimatorLive.Epics do
 
   def reorder_epics(socket, %{"ids" => ids}) do
     with_edit_auth(socket, fn socket ->
-      EstimationEngine.reorder_epics(socket.assigns.estimation.id, ids)
-      {:noreply, reload_estimation(socket)}
+      case EstimationEngine.reorder_epics(socket.assigns.estimation.id, ids) do
+        :ok ->
+          # The browser moved only the dragged header row (its tasks stay
+          # where they were): every header goes back to its index, the task
+          # and subtotal rows move as needed.
+          {:noreply,
+           Structure.change(socket, &Structure.reorder_epics(&1, ids),
+             moved: Enum.map(ids, &"epic-#{&1}")
+           )}
+
+        _stale ->
+          {:noreply, reload_estimation(socket)}
+      end
     end)
   end
 end
