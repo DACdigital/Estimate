@@ -11,7 +11,7 @@ defmodule EstimateWeb.EstimatorLive.ViewState do
   """
   use EstimateWeb, :live_handlers
 
-  alias EstimateWeb.EstimatorLive.Grid
+  alias EstimateWeb.EstimatorLive.{Grid, Rows}
 
   @all_priorities MapSet.new(["must", "should", "could", "wont"])
 
@@ -43,7 +43,7 @@ defmodule EstimateWeb.EstimatorLive.ViewState do
     {:noreply,
      socket
      |> assign(:enabled_priorities, updated)
-     |> Grid.reset()
+     |> Grid.patch(socket.assigns.estimation, Rows.view(socket.assigns))
      |> push_event("save_priorities", %{priorities: MapSet.to_list(updated)})}
   end
 
@@ -51,7 +51,11 @@ defmodule EstimateWeb.EstimatorLive.ViewState do
     valid = MapSet.intersection(MapSet.new(priorities), @all_priorities)
 
     if MapSet.size(valid) > 0,
-      do: {:noreply, socket |> assign(:enabled_priorities, valid) |> Grid.reset()},
+      do:
+        {:noreply,
+         socket
+         |> assign(:enabled_priorities, valid)
+         |> Grid.patch(socket.assigns.estimation, Rows.view(socket.assigns))},
       else: {:noreply, socket}
   end
 end

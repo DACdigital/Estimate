@@ -44,8 +44,53 @@ defmodule EstimateWeb.EstimatorLive.Rows do
   @spec build_from_filtered([map()], map(), view()) :: [row()]
   def build_from_filtered(filtered_epics, estimation, view) do
     roles = display_roles(estimation.roles, view.show_all_in_rates)
-    Enum.flat_map(filtered_epics, &epic_rows(&1, estimation.roles, roles))
+
+    filtered_epics
+    |> specs_from_filtered()
+    |> Enum.map(&materialize(&1, estimation.roles, roles))
   end
+
+  @typedoc """
+  What one row is built from, without its numbers: cheap to produce for the
+  whole grid and to compare, so `Grid.patch/3` can tell which rows changed
+  before building (and rendering) only those. Equal specs (same roles, same
+  view) build equal rows.
+  """
+  @type spec ::
+          {:header, String.t(), map()}
+          | {:task, String.t(), map(), String.t()}
+          | {:subtotal, String.t(), map()}
+
+  @doc "Row specs, in grid order, for the estimation under the view's priority filter."
+  @spec specs(map(), view()) :: [spec()]
+  def specs(estimation, view),
+    do: estimation |> filtered_epics(view.enabled_priorities) |> specs_from_filtered()
+
+  @doc "Same as `specs/2`, for epics already narrowed by `filtered_epics/2`."
+  @spec specs_from_filtered([map()]) :: [spec()]
+  def specs_from_filtered(filtered_epics), do: Enum.flat_map(filtered_epics, &epic_specs/1)
+
+  defp epic_specs(epic) do
+    # The header shows the epic's own fields only, so its spec leaves the
+    # tasks out: a task change does not re-send the header.
+    [{:header, "epic-#{epic.id}", %{epic | tasks: []}}] ++
+      Enum.map(epic.tasks, &{:task, "task-#{&1.id}", &1, epic.id}) ++
+      if(length(epic.tasks) < 2, do: [], else: [{:subtotal, "epic-#{epic.id}-subtotal", epic}])
+  end
+
+  @doc "The DOM id of the row a spec builds."
+  @spec spec_id(spec()) :: String.t()
+  def spec_id(spec), do: elem(spec, 1)
+
+  @doc "Builds the row for a spec. `raw_roles` feed subtotal hours, `roles` (display roles) the costs."
+  @spec materialize(spec(), [map()], [map()]) :: row()
+  def materialize({:header, id, epic}, _raw_roles, _roles), do: %EpicHeader{id: id, epic: epic}
+
+  def materialize({:task, _id, task, epic_id}, _raw_roles, roles),
+    do: task_row(task, %{id: epic_id}, roles)
+
+  def materialize({:subtotal, _id, epic}, raw_roles, roles),
+    do: epic |> subtotal_rows(raw_roles, roles) |> hd()
 
   @spec for_task(map(), view(), String.t()) :: [row()]
   def for_task(estimation, view, task_id) do
@@ -87,13 +132,7 @@ defmodule EstimateWeb.EstimatorLive.Rows do
     end
   end
 
-  defp epic_rows(epic, raw_roles, roles) do
-    [header_row(epic)] ++
-      Enum.map(epic.tasks, &task_row(&1, epic, roles)) ++
-      subtotal_rows(epic, raw_roles, roles)
-  end
-
-  defp header_row(epic), do: %EpicHeader{id: "epic-#{epic.id}", epic: epic}
+  defp header_row(epic), do: %EpicHeader{id: "epic-#{epic.id}", epic: %{epic | tasks: []}}
 
   defp task_row(task, epic, roles) do
     %Task{

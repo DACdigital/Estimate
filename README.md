@@ -213,12 +213,12 @@ No CRDTs, no operational transforms — estimation grids are coarse-grained enou
 
 - Every estimation has a PubSub topic (`"estimation:" <> id`); the grid LiveView subscribes on connect.
 - Context modules broadcast **14 domain events** (`:estimate_updated`, `:epic_created`, `:tasks_reordered`, `:role_deleted`, …) *after* successful writes — from the context, so any future caller (an API, a job) broadcasts for free.
-- The editor's own cell and rate edits apply **optimistically in memory** — no round-trip re-render; peers patch the affected rows in memory for estimate/task/epic updates and reload on structural changes.
+- The editor's own cell and rate edits apply **optimistically in memory** — no round-trip re-render; peers patch the affected rows in memory for estimate/task/epic updates, creates, deletes and reorders, and reload only on role and estimation changes.
 - Logout broadcasts a disconnect to the user's `live_socket_id`, so a stolen tab dies with the session.
 
 ### Performance notes
 
-- **Estimator grid is a LiveView stream.** Rows (`epic-<id>`, `task-<id>`, `epic-<id>-subtotal`) are built by `EstimatorLive.Rows` with their totals precomputed; footer/breakdown numbers live in one `EstimatorLive.Totals` struct. A cell edit re-inserts two rows; creates/deletes/reorders reset the stream. `EstimatorLive.Sync` is the event→update matrix. Bench (100 tasks, 8 roles): cell edit −21%, reload server +67%, reload client +500% (3→18 ms; stream reset re-inserts rows in test Floki DOM; browsers receive same rows either way).
+- **Estimator grid is a LiveView stream, diffed per row.** Rows (`epic-<id>`, `task-<id>`, `epic-<id>-subtotal`) are built by `EstimatorLive.Rows` with their totals precomputed; footer/breakdown numbers live in one `EstimatorLive.Totals` struct, computed in one pass over the grid. A cell edit re-inserts two rows. Creates, deletes, reorders, priority changes and the priority filter go through `Grid.patch/4`: it compares the rows before and after and sends only deletes, inserts at their index, in-place updates and moves (rows outside the longest run that kept its order). Only role, currency, all-in-rate and estimation changes re-send the whole grid. `EstimatorLive.Sync` is the event→update matrix; `EstimatorLive.Structure` holds the in-memory edits. Scale bench (`estimator_grid_scale_bench_test.exs`, 1,000 tasks × 8 roles): remote cell edit 2,916 → 320 kred (49 → 5 ms server); task create/delete 3.8 MB → 7 KB / 1 KB per change and ~11,000 → ~440 kred (~300 → ~8 ms); priority filter off+on 6.6 MB → 0.97 MB (the rows it shows again).
 - **Writers don't hear their own broadcasts.** `EstimationEngine.broadcast/2` uses `broadcast_from`; the originating LiveView applies its change locally.
 - **RLS context is 3 statements per call**, and nested `Repo.with_org_context/2` calls in the same context are free.
 - Bench harnesses (excluded from `mix test`): `mix test --include bench test/bench/<name>_bench_test.exs`.
@@ -550,7 +550,7 @@ test/                              # 2,488 tests incl. characterization suites
 Choices a reviewer would ask about, answered up front:
 
 - **Broadcast-reload over CRDTs.** Concurrent cell edits last-write-win; structural changes reload the grid. For estimation workshops (a handful of concurrent editors) this is the right complexity budget.
-- **No LiveView streams yet.** Grids re-render from full assigns; the editor's own keystrokes are already optimistic in-memory updates. Streams + per-row diffing for large grids is the next planned phase (the bar: *editing one cell must not re-render the table*).
+- **Per-row grid updates, not CRDTs or a client-side model.** The estimator grid is a LiveView stream; every change sends only the rows it touches (see "Performance notes"). `@estimation` stays in server memory as the source of truth; a change the in-memory patch cannot apply (an unknown id, a reorder whose ids differ) falls back to reloading from the database.
 - **AI responses are not streamed** — single request/response in a supervised Task. Descriptions are short; a spinner beats streaming plumbing.
 - **FX rates refresh on demand**, stamped with `rates_fetched_at` — estimation is not a trading desk; deterministic quotes beat auto-drifting ones.
 - **Import ≠ export format.** Imports carry structure only (scope travels between tools); exports carry full pricing (quotes leave the system). Asymmetry is intentional.
@@ -559,7 +559,6 @@ Choices a reviewer would ask about, answered up front:
 
 ## 🗺 Roadmap
 
-- [ ] **Estimator grid performance** — LiveView streams, per-row diffing for very large estimations (the last planned refactor phase)
 - [ ] **`%Scope{}` migration** — unify auth assigns into a scope struct + shared `on_mount` plumbing
 - [x] **Focused security/concurrency pass** — RLS write policies on `project_collaborators` and in-transaction re-authorization of the acting user (see "Collaborator writes need a manager"); live invalidation of mount-cached roles: `LiveAccess`
 - [ ] **Database TLS** in production
