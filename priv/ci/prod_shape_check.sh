@@ -22,7 +22,10 @@
 #   - project_collaborators writes need a manager: a plain member cannot insert
 #     themselves as owner, an editor's raw UPDATE changes 0 rows and the app path
 #     answers :unauthorized, another org's admin changes nothing; the owner's
-#     app-path add/demote and a user deleting their own row still work.
+#     app-path add/demote and a user deleting their own row still work. The
+#     new-project claim: a plain member creating a project becomes its owner,
+#     but cannot claim a project left without collaborators (its only owner
+#     deleted their row); an org admin can still give it an owner.
 # - a catalog guard: every table in schema public with an organization_id column
 #   has row-level security enabled, except an explicit, reasoned allowlist
 #   (memberships, invites) in prod_shape_check.exs.
