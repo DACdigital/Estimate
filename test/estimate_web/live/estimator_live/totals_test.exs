@@ -133,4 +133,113 @@ defmodule EstimateWeb.EstimatorLive.TotalsTest do
              Totals.compute(epics, roles, false).base_cost
            )
   end
+
+  describe "single pass" do
+    # The pre-F3 composition of Calculator calls, kept here as the reference.
+    defp reference(epics, roles, all_in) do
+      dr = display_roles(roles, all_in)
+      role_hours = Map.new(roles, &{&1.id, Calculator.role_hours(epics, &1.id)})
+      base_cost = Calculator.total_base_cost(epics, roles)
+      pm = Calculator.total_pm_overhead(epics, roles)
+      qa = Calculator.total_qa_overhead(epics, roles)
+      risk = Calculator.total_risk_buffer(epics, roles)
+
+      %Totals{
+        empty?: epics == [],
+        total_hours: Calculator.calc_total_hours(epics),
+        base_cost: Calculator.calc_base_cost(epics, dr),
+        role_hours: role_hours,
+        breakdown: %{
+          grand_total: base_cost |> Decimal.add(pm) |> Decimal.add(qa) |> Decimal.add(risk),
+          base_cost: base_cost,
+          total_hours: Calculator.calc_total_hours(epics),
+          pm: pm,
+          qa: qa,
+          risk: risk,
+          avg_pm: Calculator.weighted_avg_overhead(epics, roles, &Calculator.role_pm_overhead/2),
+          avg_qa: Calculator.weighted_avg_overhead(epics, roles, &Calculator.role_qa_overhead/2),
+          avg_risk:
+            Calculator.weighted_avg_overhead(epics, roles, &Calculator.role_risk_buffer/2),
+          roles:
+            for role <- roles,
+                hours = Map.fetch!(role_hours, role.id),
+                Decimal.compare(hours, 0) == :gt do
+              base = Calculator.role_base_cost(epics, role)
+              role_pm = Calculator.role_pm_overhead(epics, role)
+              role_qa = Calculator.role_qa_overhead(epics, role)
+              role_risk = Calculator.role_risk_buffer(epics, role)
+
+              %{
+                role: role,
+                hours: hours,
+                base: base,
+                pm: role_pm,
+                qa: role_qa,
+                risk: role_risk,
+                total:
+                  base |> Decimal.add(role_pm) |> Decimal.add(role_qa) |> Decimal.add(role_risk)
+              }
+            end
+        }
+      }
+    end
+
+    defp dec(choices), do: choices |> Enum.random() |> Decimal.new()
+
+    defp random_grid(seed) do
+      :rand.seed(:exsss, {seed, seed * 7, seed * 13})
+
+      roles =
+        for i <- 1..4 do
+          %{
+            id: "role-#{i}",
+            hourly_rate: dec(["100", "87.50", "120.125", "0"]),
+            pm_overhead: dec(["0", "10", "12.5"]),
+            qa_overhead: dec(["0", "5", "7.25"]),
+            risk_buffer: dec(["0", "20", "3.3"])
+          }
+        end
+
+      epics =
+        for e <- 1..Enum.random(0..5)//1 do
+          %{
+            id: "epic-#{e}",
+            tasks:
+              for t <- 1..Enum.random(0..6)//1 do
+                # "role-x" is not an estimation role; a repeated role id
+                # exercises role_hours' first-match rule
+                ids = Enum.take_random(["role-1", "role-2", "role-3", "role-4", "role-x"], 3)
+                ids = if rem(t, 4) == 0, do: ids ++ [hd(ids)], else: ids
+
+                %{
+                  id: "task-#{e}-#{t}",
+                  estimates:
+                    for id <- ids do
+                      %{
+                        estimation_role_id: id,
+                        hours: dec(["0", "1", "2.5", "0.25", "8.00", "3.125"])
+                      }
+                    end
+                }
+              end
+          }
+        end
+
+      {epics, roles}
+    end
+
+    test "equals the Calculator composition exactly (value and scale)" do
+      for seed <- 1..200, all_in <- [false, true] do
+        {epics, roles} = random_grid(seed)
+
+        assert Totals.compute(epics, roles, all_in) == reference(epics, roles, all_in),
+               "seed #{seed}, all_in #{all_in}"
+      end
+    end
+
+    test "equals the reference on a loaded estimation too", %{epics: epics, roles: roles} do
+      for all_in <- [false, true],
+          do: assert(Totals.compute(epics, roles, all_in) == reference(epics, roles, all_in))
+    end
+  end
 end
