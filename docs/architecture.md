@@ -129,7 +129,8 @@ ER diagram and invariants: README, "Data model".
 - **GitHub Actions** (`.github/workflows/`):
   - `ci.yml` (pull requests, weekly on Mondays 05:17 UTC, manual, and called by `docker.yml`): deps, unused-lock check,
     format, `compile --warnings-as-errors`, `mix lint` (credo, sobelow, deps.audit,
-    hex.audit), `mix test --cover` (fails below 97%), prod-shape RLS check.
+    hex.audit), `mix test --cover` (fails below 97%), prod-shape RLS check,
+    browser tests (`e2e/`).
   - `docker.yml` (every push and tag): runs `ci.yml`, then builds and pushes
     `docker.io/dacinfomotion/estimate` (`latest` from `main`, branch and tag names
     otherwise); on tags, also lints and publishes the Helm chart to Docker Hub OCI.

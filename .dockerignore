@@ -39,6 +39,7 @@ docker-compose*
 
 # Tests
 test
+e2e
 cover
 
 # Tmp

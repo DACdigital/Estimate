@@ -87,3 +87,21 @@ jobs:
         env:
           MIX_ENV: prod
         run: bash priv/ci/prod_shape_check.sh
+
+      # Chromium against the production build, with RLS in force; scratch DB
+      # estimate_e2e only. e2e/server.sh (started by Playwright) reuses the prod
+      # build of the step above and sets MIX_ENV=prod itself.
+      - name: Browser tests
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
