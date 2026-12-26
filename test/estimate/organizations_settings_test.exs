@@ -245,6 +245,23 @@ defmodule Estimate.OrganizationsSettingsTest do
       assert deadline(Repo.get_by!(Membership, user_id: ctx.owner.id)) != nil
     end
 
+    test "people who accept an invite under enforcement get a deadline", ctx do
+      {:ok, org} = Organizations.update_security_settings(ctx.org, %{"enforce_2fa" => "true"})
+      [first, second] = for _ <- 1..2, do: invite_fixture(org, ctx.owner)
+
+      {:ok, %{membership: existing_user}} =
+        Organizations.accept_invite(first, user_fixture(%{email: first.email}))
+
+      {:ok, new_user} =
+        Estimate.Accounts.register_user_and_accept_invite(
+          %{email: second.email, name: "New", password: "a_valid_password!"},
+          second
+        )
+
+      assert deadline(existing_user)
+      assert deadline(Repo.get_by!(Membership, user_id: new_user.id))
+    end
+
     test "an existing deadline is not pushed back by re-enabling", ctx do
       early = DateTime.add(DateTime.utc_now(:second), 3600)
 
@@ -290,8 +307,27 @@ defmodule Estimate.OrganizationsSettingsTest do
       %{user: _o2, organization: org2} = user_with_organization_fixture()
       m2 = membership_fixture(user_fixture(), org2)
 
-      {:ok, _} = Organizations.update_security_settings(ctx.org, %{"enforce_2fa" => "true"})
+      {:ok, org} = Organizations.update_security_settings(ctx.org, %{"enforce_2fa" => "true"})
       assert deadline(m2) == nil
+
+      {:ok, _} = Organizations.update_security_settings(org2, %{"enforce_2fa" => "true"})
+      {:ok, _} = Organizations.update_security_settings(org, %{"enforce_2fa" => "false"})
+      assert deadline(m2)
+    end
+
+    test "a member who sets up 2FA loses their own deadlines, nobody else's", ctx do
+      %{user: owner2, organization: org2} = user_with_organization_fixture()
+      elsewhere = membership_fixture(%{id: ctx.m_plain.user_id}, org2)
+
+      for org <- [ctx.org, org2],
+          do: {:ok, _} = Organizations.update_security_settings(org, %{"enforce_2fa" => "true"})
+
+      Organizations.clear_2fa_deadlines_for_user(ctx.m_plain.user_id)
+
+      assert deadline(ctx.m_plain) == nil
+      assert deadline(elsewhere) == nil
+      assert deadline(Repo.get_by!(Membership, user_id: ctx.owner.id))
+      assert deadline(Repo.get_by!(Membership, user_id: owner2.id))
     end
 
     test "the grace period must be between 1 and 90 days and nothing is written otherwise", ctx do

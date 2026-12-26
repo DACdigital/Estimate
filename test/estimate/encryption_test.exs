@@ -86,6 +86,31 @@ defmodule Estimate.EncryptionTest do
     assert Repo.reload!(org).openrouter_key_version == 2
   end
 
+  # The rotation writes by query, so a missing id filter would hand one
+  # organization's key (or one user's secret) to all the others.
+  test "re-encrypting one row leaves the others' secrets alone" do
+    set_key(nil)
+    Encryption.load_keys()
+    %{user: user} = user_with_totp_fixture()
+    %{user: other_user, secret: other_secret} = user_with_totp_fixture()
+
+    [org, other_org] =
+      for key <- ["sk-or-first", "sk-or-second"] do
+        {:ok, org} =
+          Organizations.update_ai_settings(organization_fixture(), %{"openrouter_api_key" => key})
+
+        org
+      end
+
+    set_key(@v2)
+    Encryption.load_keys()
+    assert {:ok, _} = Totp.get_decrypted_secret(user)
+    assert Organizations.get_decrypted_api_key(org) == "sk-or-first"
+
+    assert {:ok, ^other_secret} = Totp.get_decrypted_secret(Repo.reload!(other_user))
+    assert Organizations.get_decrypted_api_key(other_org) == "sk-or-second"
+  end
+
   test "a stale org struct cannot clobber a row already rotated by a concurrent read" do
     set_key(nil)
     Encryption.load_keys()

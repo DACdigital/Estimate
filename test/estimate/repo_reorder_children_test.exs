@@ -39,12 +39,12 @@ defmodule Estimate.RepoReorderChildrenTest do
        %{est: est, ids: [a, b, c]} do
     %{user: other_owner} = user_with_organization_fixture()
     other = estimation_fixture(project_fixture(nil, other_owner))
-    foreign = epic_fixture(other, %{name: "X", position: 0})
+    foreign = epic_fixture(other, %{name: "X", position: 7})
 
     assert :ok = Repo.reorder_children(Epic, :estimation_id, est.id, [foreign.id, c, b])
 
     # foreign id consumed a slot but touched nothing; a keeps its old position 0 and now ties with c
-    assert Repo.get!(Epic, foreign.id).position == 0
+    assert Repo.get!(Epic, foreign.id).position == 7
     assert Repo.get!(Epic, a).position == 0
     assert Repo.get!(Epic, c).position == 1
     assert Repo.get!(Epic, b).position == 2

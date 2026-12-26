@@ -381,6 +381,7 @@ Where the server handled it via:
 - **Never** tests again raw HTML, **always** use `element/2`, `has_element/2`, and similar: `assert has_element?(view, "#my-form")`
 - Instead of relying on testing text content, which can change, favor testing for the presence of key elements
 - Focus on testing outcomes rather than implementation details
+- `Phoenix.LiveViewTest` runs no JavaScript, and it sends only the events a test names. Behaviour that lives in a hook, or depends on which events the browser really sends, belongs in `e2e/` (Playwright); keep that suite to a few whole journeys
 - Be aware that `Phoenix.Component` functions like `<.form>` might produce different HTML than expected. Test against the output HTML structure, not your mental model of what you expect it to be
 - When facing test failures with element selectors, add debug statements to print the actual HTML, but use `LazyHTML` selectors to limit the output, ie:
 

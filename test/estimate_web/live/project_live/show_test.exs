@@ -1277,6 +1277,16 @@ defmodule EstimateWeb.ProjectLive.ShowTest do
       assert Enum.find(assigns(lv).estimations, &(&1.id == est2.id)).is_current
     end
 
+    test "set_current_estimation leaves the current estimation of other projects alone",
+         %{lv: lv, org: org, owner: owner, est2: est2} do
+      elsewhere = estimation_fixture(project_fixture(nil, owner))
+      assert elsewhere.is_current
+
+      render_click(lv, "set_current_estimation", %{"id" => est2.id})
+
+      assert EstimationEngine.get_estimation!(elsewhere.id, org.id).is_current
+    end
+
     test "set_current_estimation: a same-org DIFFERENT-project id is Not authorized, current_estimation unchanged",
          %{lv: lv, org: org, owner: owner, est1: est1} do
       # same-org sibling project (NOT a cross-ORG id -- that would raise inside

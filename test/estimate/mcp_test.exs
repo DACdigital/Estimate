@@ -55,6 +55,26 @@ defmodule Estimate.MCPTest do
       assert MCP.get_api_key(user.id, org.id) == nil
       assert {:error, :invalid_key} = MCP.verify_api_key(plaintext)
     end
+
+    test "replacing or revoking a key leaves a colleague's key and other organizations' keys",
+         %{user: user, org: org} do
+      colleague = user_fixture()
+      membership_fixture(colleague, org)
+
+      {:ok, other_org} =
+        organization_fixture() |> Organizations.update_mcp_settings(%{mcp_enabled: true})
+
+      membership_fixture(user, other_org)
+
+      {:ok, {colleague_key, _}} = MCP.generate_api_key(colleague.id, org.id)
+      {:ok, {other_org_key, _}} = MCP.generate_api_key(user.id, other_org.id)
+
+      {:ok, _} = MCP.generate_api_key(user.id, org.id)
+      assert 1 = MCP.revoke_api_key(user.id, org.id)
+
+      assert {:ok, _} = MCP.verify_api_key(colleague_key)
+      assert {:ok, _} = MCP.verify_api_key(other_org_key)
+    end
   end
 
   describe "verify_api_key/1" do

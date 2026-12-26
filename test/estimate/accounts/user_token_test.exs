@@ -221,8 +221,9 @@ defmodule Estimate.Accounts.UserTokenTest do
       assert Enum.all?(rows, &(&1.user_id == user.id))
     end
 
-    test "a context list narrows to those contexts" do
+    test "a context list narrows to those contexts of that user" do
       user = user_fixture()
+      insert_email_token(user_fixture(), "confirm")
       Accounts.generate_user_session_token(user)
       insert_email_token(user, "confirm")
       insert_email_token(user, "reset_password")

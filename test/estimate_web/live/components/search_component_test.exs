@@ -275,5 +275,21 @@ defmodule EstimateWeb.Components.SearchComponentTest do
       key(lv, "Escape")
       refute has_element?(lv, @dropdown)
     end
+
+    # The input also reports the keyup of these keys, with the text unchanged.
+    test "the keyup after an arrow or Escape changes nothing", %{lv: lv} do
+      type(lv, "gryph")
+
+      key(lv, "ArrowDown")
+      type(lv, "gryph")
+      assert has_element?(lv, "#global-search-result-1.bg-base-200")
+
+      key(lv, "Escape")
+      type(lv, "gryph")
+      refute has_element?(lv, @dropdown)
+
+      type(lv, "gryphonia")
+      assert has_element?(lv, @dropdown)
+    end
   end
 end

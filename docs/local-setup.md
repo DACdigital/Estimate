@@ -79,6 +79,7 @@ mix format --check-formatted
 mix compile --warnings-as-errors
 mix lint                          # credo --strict, sobelow, deps.audit, hex.audit
 MIX_ENV=prod bash priv/ci/prod_shape_check.sh   # migrations as plain owner + RLS isolation
+(cd e2e && npm ci && npx playwright install chromium && npx playwright test)   # browser tests
 mix test --only bench             # 2 performance benchmarks, excluded by default
 mix precommit                     # the pre-push bundle from AGENTS.md
 ```
@@ -86,6 +87,10 @@ mix precommit                     # the pre-push bundle from AGENTS.md
 `mix test` creates and migrates `estimate_test` itself. Results on 2026-12-07:
 2,488 passed, 0 failures, 2 excluded (`:bench`), ~60 s on 4 cores; coverage 98.24%.
 Details in [handover status](handover/2026-12-takeover-status.md).
+
+The browser tests need Node 20 or newer. They start the production build on port 4010 with
+its own database, `estimate_e2e` (see `e2e/server.sh`); a server already listening there is
+reused, so stop it after changing the code. `npx playwright test --ui` shows each step.
 
 ## Troubleshooting
 

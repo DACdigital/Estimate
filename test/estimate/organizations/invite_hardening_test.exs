@@ -31,6 +31,16 @@ defmodule Estimate.Organizations.InviteHardeningTest do
     refute Organizations.get_user_membership(b.id, org.id)
   end
 
+  test "accepting one invite leaves the organization's other invites open" do
+    %{user: inviter, organization: org} = user_with_organization_fixture()
+    {:ok, invite} = Organizations.create_invite_code(org.id, "member", inviter.id)
+    {:ok, other} = Organizations.create_invite_code(org.id, "member", inviter.id)
+
+    assert {:ok, _} = Organizations.accept_invite(invite, user_fixture())
+    assert Repo.reload!(other).accepted_at == nil
+    assert {:ok, _} = Organizations.accept_invite(other, user_fixture())
+  end
+
   test "invites cannot carry the owner role" do
     %{user: owner, organization: org} = user_with_organization_fixture()
 

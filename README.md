@@ -500,6 +500,8 @@ mix test --cover  # 2,488 tests, ~60s, fails below 97% line coverage (98.24% on 
 mix precommit     # compile --warnings-as-errors + unused-dep check + format + full suite
 ```
 
+`mix test` does not run JavaScript. The grid's cell editing, drag & drop, the priority filter, JSON import, clipboard and keyboard search are covered by a small Playwright suite in [`e2e/`](e2e/), which drives Chromium against the production build with row-level security in force ([how to run it](docs/local-setup.md#4-tests-and-checks-same-as-ci)).
+
 This codebase went through a documented **web-layer quality overhaul**, and the entire paper trail ships in [`docs/superpowers/`](docs/superpowers/) — [`specs/`](docs/superpowers/specs/) hold the design decisions, [`plans/`](docs/superpowers/plans/) the step-by-step executable plans. Read them in filename (date) order and you get the whole story arc: charter → test safety net → cluster-by-cluster refactor.
 
 The method, in one paragraph: **characterize first, then decompose.** Before touching any "god LiveView", a characterization suite pins its *current* behavior — every event, every authorization path, exact flash messages, exact redirects. Assertions must pass on first run; a red characterization test means you found a latent bug, and the rule is *stop and report, never bend the assertion*. Only then is the module decomposed — thin event-router LiveView, per-feature handler modules, dedicated authz module — with the suite standing guard.
