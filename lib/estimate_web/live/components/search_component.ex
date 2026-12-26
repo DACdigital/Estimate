@@ -105,7 +105,13 @@ defmodule EstimateWeb.Components.SearchComponent do
     """
   end
 
+  # Every key in the input ends in a keyup, arrows, Enter and Escape included.
+  # Searching again for the same text would undo what `navigate_results` did.
   @impl true
+  def handle_event("search", %{"value" => query}, %{assigns: %{query: query}} = socket) do
+    {:noreply, socket}
+  end
+
   def handle_event("search", %{"value" => query}, socket) do
     results =
       if String.length(query) >= 2 and access_current?(socket.assigns) do
