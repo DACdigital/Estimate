@@ -4,7 +4,7 @@ defmodule Estimate.MixProject do
   def project do
     [
       app: :estimate,
-      version: "0.1.0",
+      version: "0.62.0",
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
