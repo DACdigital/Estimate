@@ -245,6 +245,23 @@ defmodule Estimate.OrganizationsSettingsTest do
       assert deadline(Repo.get_by!(Membership, user_id: ctx.owner.id)) != nil
     end
 
+    test "people who accept an invite under enforcement get a deadline", ctx do
+      {:ok, org} = Organizations.update_security_settings(ctx.org, %{"enforce_2fa" => "true"})
+      [first, second] = for _ <- 1..2, do: invite_fixture(org, ctx.owner)
+
+      {:ok, %{membership: existing_user}} =
+        Organizations.accept_invite(first, user_fixture(%{email: first.email}))
+
+      {:ok, new_user} =
+        Estimate.Accounts.register_user_and_accept_invite(
+          %{email: second.email, name: "New", password: "a_valid_password!"},
+          second
+        )
+
+      assert deadline(existing_user)
+      assert deadline(Repo.get_by!(Membership, user_id: new_user.id))
+    end
+
     test "an existing deadline is not pushed back by re-enabling", ctx do
       early = DateTime.add(DateTime.utc_now(:second), 3600)
 
