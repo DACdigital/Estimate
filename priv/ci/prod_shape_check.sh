@@ -31,7 +31,8 @@
 #   (memberships, invites) in prod_shape_check.exs.
 # What it does NOT prove: isolation is probed on `projects`, `search_index` and
 # `join_requests` only; for other tables the guard proves RLS is enabled, not
-# that each policy is correct.
+# that each policy is correct. test/estimate/rls_isolation_test.exs checks the
+# policies of every table.
 #
 # Env (optional):
 #   PRODSHAPE_ADMIN_URL  superuser URL, default ecto://postgres:postgres@localhost:5499/postgres
