@@ -55,6 +55,15 @@ defmodule Estimate.MCP.OAuthGrantsTest do
     assert %DateTime{} = g.granted_at
   end
 
+  test "list_grants shows the user's own grants, not a colleague's", ctx do
+    colleague = user_fixture()
+    membership_fixture(colleague, ctx.org)
+    grant(colleague, ctx.org, ctx.client)
+
+    assert OAuth.list_grants(ctx.user.id) == []
+    assert [_] = OAuth.list_grants(colleague.id)
+  end
+
   test "list_grants excludes families past the 90-day absolute cap even with a live refresh window",
        ctx do
     grant(ctx.user, ctx.org, ctx.client)

@@ -300,6 +300,27 @@ defmodule Estimate.MCP.OAuthFlowTest do
       assert {:ok, %{user_id: uid2}} = OAuth.verify_access_token(at2)
       assert uid2 == user2.id
     end
+
+    test "leaves a colleague's pending code and the person's other organizations alone", ctx do
+      colleague = user_fixture()
+      membership_fixture(colleague, ctx.org)
+      colleague_code = mint_code(ctx, %{user_id: colleague.id})
+
+      {:ok, other_org} =
+        organization_fixture() |> Organizations.update_mcp_settings(%{mcp_enabled: true})
+
+      membership_fixture(ctx.user, other_org)
+      other_code = mint_code(ctx, %{organization_id: other_org.id})
+
+      {:ok, %{access_token: other_at}} =
+        exchange(ctx, mint_code(ctx, %{organization_id: other_org.id}))
+
+      Repo.without_rls(fn -> OAuth.revoke_for_membership(ctx.user.id, ctx.org.id) end)
+
+      assert {:ok, _} = OAuth.verify_access_token(other_at)
+      assert {:ok, _} = exchange(ctx, colleague_code)
+      assert {:ok, _} = exchange(ctx, other_code)
+    end
   end
 
   describe "scope" do
@@ -377,6 +398,47 @@ defmodule Estimate.MCP.OAuthFlowTest do
       Repo.update_all(Token, set: [inserted_at: old])
 
       assert {:ok, _} = OAuth.refresh_tokens(rt, ctx.client.id)
+    end
+  end
+
+  describe "other people's grants" do
+    setup ctx do
+      other = user_fixture()
+      membership_fixture(other, ctx.org)
+      {:ok, tokens} = exchange(ctx, mint_code(ctx, %{user_id: other.id}))
+      %{other_tokens: tokens}
+    end
+
+    test "replaying a code revokes the grant it opened and no other", ctx do
+      code = mint_code(ctx)
+      {:ok, _} = exchange(ctx, code)
+      assert {:error, :invalid_grant} = exchange(ctx, code)
+
+      assert {:ok, _} = OAuth.verify_access_token(ctx.other_tokens.access_token)
+    end
+
+    test "a removed member cannot refresh on a colleague's or their own other membership", ctx do
+      {:ok, %{refresh_token: rt}} = exchange(ctx, mint_code(ctx))
+      membership_fixture(ctx.user, organization_fixture())
+
+      ctx.user.id
+      |> Organizations.get_user_membership(ctx.org.id)
+      |> Repo.delete!()
+
+      assert {:error, :invalid_grant} = OAuth.refresh_tokens(rt, ctx.client.id)
+      assert {:ok, _} = OAuth.refresh_tokens(ctx.other_tokens.refresh_token, ctx.client.id)
+    end
+
+    test "the age of another grant does not end this one", ctx do
+      old = DateTime.utc_now(:second) |> DateTime.add(-91, :day)
+      Repo.update_all(Token, set: [code_id: nil, inserted_at: old])
+      {:ok, %{refresh_token: rt}} = exchange(ctx, mint_code(ctx))
+      Repo.update_all(Token, set: [code_id: nil])
+
+      assert {:ok, _} = OAuth.refresh_tokens(rt, ctx.client.id)
+
+      assert {:error, :invalid_grant} =
+               OAuth.refresh_tokens(ctx.other_tokens.refresh_token, ctx.client.id)
     end
   end
 end
