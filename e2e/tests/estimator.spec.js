@@ -2,6 +2,7 @@ import {expect, importEstimation, reload, secondTab, test} from "../support/app.
 
 test("hours and rates typed in the grid are saved and priced", async ({estimator, page}) => {
   await page.getByRole("button", {name: "$0/h"}).first().click()
+  await expect(page.getByRole("spinbutton")).toBeFocused()
   await page.keyboard.type("100")
   await page.keyboard.press("Enter")
   await expect(page.getByRole("button", {name: "$100/h"})).toBeVisible()
@@ -87,8 +88,10 @@ test("the priority filter is remembered, and dragging keeps hidden tasks in plac
 test("a copied estimation can be pasted back as an import", async ({estimator, page}) => {
   await page.getByRole("button", {name: "More actions"}).click()
   await page.getByRole("menuitem", {name: "Copy JSON"}).click()
-  await expect(page.locator("#flash-info")).toBeVisible()
-  const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))
+  // The page says "copied" while the browser may still be writing.
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  await expect.poll(clipboard).not.toBe("")
+  const copied = JSON.parse(await clipboard())
   await importEstimation(page, "Copy", copied)
   await estimator.expectTasks([
     "Login form",

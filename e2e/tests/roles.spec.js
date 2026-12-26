@@ -1,4 +1,4 @@
-import {drag, expect, open, orgPath, reload, signUp, test} from "../support/app.js"
+import {drag, expect, open, orgPath, signUp, test} from "../support/app.js"
 
 test("the organization's default roles are reordered by dragging", async ({page}) => {
   await signUp(page)
@@ -9,10 +9,13 @@ test("the organization's default roles are reordered by dragging", async ({page}
 
   await drag(page, roles.nth(0), roles.nth(1), (box) => box.y + box.height - 2)
 
-  // The first reload may be faster than the save.
+  // A second tab, because reloading this one could cut off the save.
+  const other = await page.context().newPage()
   await expect(async () => {
-    await reload(page)
-    const saved = await roles.evaluateAll((rows) => rows.map((row) => row.dataset.id))
+    await open(other, page.url())
+    const saved = await other
+      .locator("#roles-sortable > [data-id]")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.id))
     expect(saved).toEqual([second, first, ...rest])
   }).toPass()
 })

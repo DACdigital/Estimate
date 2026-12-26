@@ -7,12 +7,13 @@ export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // No retries: a scenario that passes only the second time has a race to fix.
+  retries: 0,
   reporter: process.env.CI ? [["list"], ["html", {open: "never"}]] : "list",
   use: {
     ...devices["Desktop Chrome"],
     baseURL,
-    trace: "on-first-retry",
+    trace: process.env.CI ? "retain-on-failure" : "off",
     permissions: ["clipboard-read", "clipboard-write"],
   },
   webServer: {
